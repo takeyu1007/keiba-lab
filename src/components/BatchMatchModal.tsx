@@ -746,7 +746,7 @@ export function BatchMatchModal({
                             })
                           }
                           placeholder="今回の予想メモ（展開・調教・パドック気配など）"
-                          className="mt-1.5 h-8 w-full rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 text-base text-slate-800 placeholder:text-[11px] placeholder:text-slate-400 focus:border-amber-500 focus:bg-white focus:outline-none dark:border-slate-800 dark:bg-slate-950/70 dark:text-slate-200"
+                          className="mt-1.5 h-8 w-full rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 text-base text-slate-800 placeholder:text-[11px] placeholder:text-slate-400 focus:border-amber-500 focus:bg-white focus:outline-none dark:border-slate-800 dark:bg-slate-950/70 dark:text-slate-200 dark:placeholder:text-slate-500 dark:focus:bg-slate-950"
                         />
                       </article>
                     );

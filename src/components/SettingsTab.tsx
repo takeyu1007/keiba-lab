@@ -12,6 +12,8 @@ import {
   Database,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   HardDrive,
   HelpCircle,
   Info,
@@ -156,6 +158,7 @@ export function SettingsTab({
   // マイデータ バックアップ・暗号化同期UI状態
   const [restoreMode, setRestoreMode] = useState<'merge' | 'overwrite'>('merge');
   const [syncPassphrase, setSyncPassphrase] = useState('');
+  const [maskPassphrase, setMaskPassphrase] = useState(false);
   const [syncBusy, setSyncBusy] = useState<'save' | 'load' | null>(null);
   const [syncStatus, setSyncStatus] = useState<
     { type: 'ok' | 'error'; message: string } | null
@@ -275,6 +278,18 @@ export function SettingsTab({
   const boardCount = Object.keys(userData.predictionBoards).length;
   const historyPresetCount =
     userData.searchHistory.length + userData.searchPresets.length;
+  const hasAnyLocalUserData =
+    horseMemoCount > 0 || boardCount > 0 || historyPresetCount > 0;
+
+  const restoreModeSummaryLabel =
+    restoreMode === 'merge' ? '既存データを残して追加' : 'すべて入れ替え（上書き）';
+
+  const confirmOverwriteIfNeeded = (): boolean => {
+    if (restoreMode !== 'overwrite' || !hasAnyLocalUserData) return true;
+    return window.confirm(
+      `「すべて入れ替え（上書き）」が選ばれています。\n\n現在この端末に保存されているデータ（馬メモ${horseMemoCount}件・予想ボード${boardCount}件・履歴/保存${historyPresetCount}件）はすべて消去され、復元データの内容に置き換わります。\n\nよろしいですか？（いまのデータを残したい場合は「キャンセル」して「残して追加」を選んでください）`,
+    );
+  };
 
   const handleExportJson = () => {
     const payload = buildUserBackupPayload(userData);
@@ -306,10 +321,11 @@ export function SettingsTab({
       const text = await file.text();
       const parsed = JSON.parse(text) as unknown;
       const valid = validateUserBackupPayload(parsed);
+      if (!confirmOverwriteIfNeeded()) return;
       onImportUserBackup(valid, restoreMode);
       setSyncStatus({
         type: 'ok',
-        message: `JSONファイルから復元しました（${restoreMode === 'merge' ? 'マージ統合' : '上書き'}）。`,
+        message: `JSONファイルから復元しました（${restoreModeSummaryLabel}）。`,
       });
     } catch (err) {
       setSyncStatus({
@@ -372,10 +388,11 @@ export function SettingsTab({
         });
         return;
       }
+      if (!confirmOverwriteIfNeeded()) return;
       onImportUserBackup(loaded.payload, restoreMode);
       setSyncStatus({
         type: 'ok',
-        message: `クラウドから復号・復元しました（${restoreMode === 'merge' ? 'マージ統合' : '上書き'}）。`,
+        message: `クラウドから復号・復元しました（${restoreModeSummaryLabel}）。`,
       });
     } catch (err) {
       setSyncStatus({
@@ -973,35 +990,99 @@ export function SettingsTab({
             {/* データ消失に関する注意喚起 */}
             <DataLossNoticeBox />
 
-            {/* 復元モード切替（マージ / 上書き） */}
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/60">
-              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                復元時の反映方法
-              </span>
-              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[10px] font-bold dark:border-slate-700 dark:bg-slate-900">
+            {/* 復元モード選択（残して追加 / すべて入れ替え） */}
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/90 p-2.5 dark:border-slate-800 dark:bg-slate-950/60">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                  復元（読み込み）するときの扱い
+                </span>
+                <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                  JSON・クラウド共通
+                </span>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="復元するときのデータ反映方法"
+                className="grid grid-cols-2 gap-2"
+              >
                 <button
                   type="button"
+                  role="radio"
+                  aria-checked={restoreMode === 'merge'}
                   onClick={() => setRestoreMode('merge')}
-                  className={`rounded-md px-2 py-1 transition ${
+                  className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition active:scale-[0.98] ${
                     restoreMode === 'merge'
-                      ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950'
-                      : 'text-slate-500 dark:text-slate-400'
+                      ? 'border-emerald-500 bg-emerald-50/90 ring-1 ring-emerald-500/30 dark:border-emerald-400/70 dark:bg-emerald-500/15 dark:ring-emerald-400/20'
+                      : 'border-slate-200 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900/80 dark:hover:border-slate-700'
                   }`}
                 >
-                  マージ統合
+                  <div className="flex w-full items-center justify-between gap-1">
+                    <span
+                      className={`text-[11.5px] font-bold ${
+                        restoreMode === 'merge'
+                          ? 'text-emerald-900 dark:text-emerald-100'
+                          : 'text-slate-800 dark:text-slate-200'
+                      }`}
+                    >
+                      残して追加
+                    </span>
+                    <span
+                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                        restoreMode === 'merge'
+                          ? 'bg-emerald-600 text-white dark:bg-emerald-400 dark:text-slate-950'
+                          : 'bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                      }`}
+                    >
+                      おすすめ
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[10px] leading-snug text-slate-600 dark:text-slate-400">
+                    いま端末にあるメモを残したまま合体します（同じ馬・レースは新しい方で更新）。
+                  </p>
                 </button>
+
                 <button
                   type="button"
+                  role="radio"
+                  aria-checked={restoreMode === 'overwrite'}
                   onClick={() => setRestoreMode('overwrite')}
-                  className={`rounded-md px-2 py-1 transition ${
+                  className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition active:scale-[0.98] ${
                     restoreMode === 'overwrite'
-                      ? 'bg-rose-600 text-white dark:bg-rose-500 dark:text-slate-950'
-                      : 'text-slate-500 dark:text-slate-400'
+                      ? 'border-rose-500 bg-rose-50/90 ring-1 ring-rose-500/30 dark:border-rose-400/70 dark:bg-rose-500/15 dark:ring-rose-400/20'
+                      : 'border-slate-200 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900/80 dark:hover:border-slate-700'
                   }`}
                 >
-                  上書き置換
+                  <div className="flex w-full items-center justify-between gap-1">
+                    <span
+                      className={`text-[11.5px] font-bold ${
+                        restoreMode === 'overwrite'
+                          ? 'text-rose-900 dark:text-rose-100'
+                          : 'text-slate-800 dark:text-slate-200'
+                      }`}
+                    >
+                      すべて入れ替え
+                    </span>
+                    <span
+                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                        restoreMode === 'overwrite'
+                          ? 'bg-rose-600 text-white dark:bg-rose-400 dark:text-slate-950'
+                          : 'bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                      }`}
+                    >
+                      上書き
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[10px] leading-snug text-slate-600 dark:text-slate-400">
+                    いま端末にあるメモ・履歴・ボードを一度すべて消し、復元データだけに置き換えます。
+                  </p>
                 </button>
               </div>
+
+              {restoreMode === 'overwrite' && hasAnyLocalUserData && (
+                <p className="rounded-lg border border-rose-200 bg-rose-50/80 px-2.5 py-1.5 text-[10px] leading-relaxed text-rose-800 dark:border-rose-500/35 dark:bg-rose-950/40 dark:text-rose-200">
+                  ※ 復元を実行すると、現在この端末にあるデータ（馬メモ{horseMemoCount}件・予想ボード{boardCount}件・履歴/保存{historyPresetCount}件）は消去されます。迷う場合は「残して追加」が安全です。
+                </p>
+              )}
             </div>
 
             {/* ① ローカル JSON バックアップ／復元 */}
@@ -1048,18 +1129,50 @@ export function SettingsTab({
                 ※端末内で暗号化（AES-256-GCM）してから送信するため、アプリ運営者を含め第三者がメモの中身を見ることは技術的に不可能です。合言葉を忘れると復元できないため必ず控えてください。
               </p>
 
-              <input
-                type="password"
-                value={syncPassphrase}
-                onChange={(e) => {
-                  setSyncPassphrase(e.target.value);
-                  setSyncStatus(null);
-                }}
-                placeholder="同期用の合言葉（4文字以上・他人と被らない語）"
-                aria-label="クラウド同期用の合言葉"
-                autoComplete="off"
-                className="h-10 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-base text-slate-900 placeholder:text-xs placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-              />
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="sync-passphrase-input"
+                    className="text-[11px] font-semibold text-slate-700 dark:text-slate-300"
+                  >
+                    同期用の合言葉（4文字以上）
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setMaskPassphrase((prev) => !prev)}
+                    aria-pressed={maskPassphrase}
+                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10.5px] font-semibold text-slate-600 transition hover:bg-slate-100 active:scale-95 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                  >
+                    {maskPassphrase ? (
+                      <>
+                        <Eye className="h-3 w-3" />
+                        <span>文字を表示</span>
+                      </>
+                    ) : (
+                      <>
+                        <EyeOff className="h-3 w-3" />
+                        <span>•••で隠す</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <input
+                  id="sync-passphrase-input"
+                  type={maskPassphrase ? 'password' : 'text'}
+                  value={syncPassphrase}
+                  onChange={(e) => {
+                    setSyncPassphrase(e.target.value);
+                    setSyncStatus(null);
+                  }}
+                  placeholder="例：自分だけの合言葉（他人と被らない語）"
+                  aria-label="クラウド同期用の合言葉"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base text-slate-900 placeholder:text-xs placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-emerald-400 dark:focus:bg-slate-950"
+                />
+              </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <button

@@ -236,7 +236,7 @@ export function HorseMemoModal({
                     }}
                     placeholder="カスタムタグを追加（例: 叩き良化）"
                     maxLength={16}
-                    className="h-9 flex-1 rounded-xl border border-slate-300 bg-slate-50 px-2.5 text-base text-slate-900 placeholder:text-xs placeholder:text-slate-400 focus:border-amber-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    className="h-9 flex-1 rounded-xl border border-slate-300 bg-slate-50 px-2.5 text-base text-slate-900 placeholder:text-xs placeholder:text-slate-400 focus:border-amber-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-950"
                   />
                   <button
                     type="button"
@@ -264,7 +264,7 @@ export function HorseMemoModal({
                   value={memoText}
                   onChange={(e) => setMemoText(e.target.value)}
                   placeholder="例：東京2400mの良馬場で瞬発力発揮。外枠だと掛かりやすいので内〜中枠なら軸候補。"
-                  className="w-full resize-none rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-base leading-relaxed text-slate-900 placeholder:text-xs placeholder:text-slate-400 focus:border-amber-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="w-full resize-none rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-base leading-relaxed text-slate-900 placeholder:text-xs placeholder:text-slate-400 focus:border-amber-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-950"
                 />
               </div>
 
@@ -281,7 +281,7 @@ export function HorseMemoModal({
                   value={listQuery}
                   onChange={(e) => setListQuery(e.target.value)}
                   placeholder="馬名・タグ・メモ内容で検索..."
-                  className="h-10 w-full rounded-xl border border-slate-300 bg-slate-50 pr-8 pl-8 text-base text-slate-900 placeholder:text-xs placeholder:text-slate-400 focus:border-amber-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  className="h-10 w-full rounded-xl border border-slate-300 bg-slate-50 pr-8 pl-8 text-base text-slate-900 placeholder:text-xs placeholder:text-slate-400 focus:border-amber-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-950"
                 />
                 {listQuery && (
                   <button
