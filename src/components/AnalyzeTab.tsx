@@ -3,6 +3,7 @@ import {
   BarChart3,
   ChevronDown,
   ClipboardList,
+  Clock,
   Link2,
   List,
   MessageSquarePlus,
@@ -20,6 +21,7 @@ import type {
 import type { FeedbackCategory } from '../lib/feedback';
 import type { GeminiConfig, MacroTrendAnalysisResult } from '../lib/gemini';
 import type { HelpTopicId } from '../lib/helpGuide';
+import { toHorseMemoKey, type HorseMemo } from '../lib/userStore';
 import { PAGE_SIZE } from '../lib/db';
 import { MAX_COMPARE_ITEMS } from '../lib/storage';
 import { SummaryBar } from './SummaryBar';
@@ -54,6 +56,8 @@ interface AnalyzeTabProps {
   macroResult: MacroTrendAnalysisResult | null;
   macroAnalyzedSig: string | null;
   macroError: string | null;
+  horseMemos: Record<string, HorseMemo>;
+  savedHistoryBadgeCount: number;
   onChangeSubView: (view: AnalyzeSubView) => void;
   onRunMacroAnalysis: () => void;
   onGoGeminiSettings: () => void;
@@ -64,6 +68,8 @@ interface AnalyzeTabProps {
   onClearRaceFilter: () => void;
   onToggleCompare: (id: number) => void;
   onQuickSearch: (type: 'horse' | 'jockey', name: string) => void;
+  onOpenHorseMemo: (horseName: string) => void;
+  onOpenHistory: () => void;
   onOpenFeedback: (category?: FeedbackCategory) => void;
   onOpenHelp: (topic: HelpTopicId) => void;
   onOpenBatchMatch: () => void;
@@ -106,6 +112,8 @@ export function AnalyzeTab({
   macroResult,
   macroAnalyzedSig,
   macroError,
+  horseMemos,
+  savedHistoryBadgeCount,
   onChangeSubView,
   onRunMacroAnalysis,
   onGoGeminiSettings,
@@ -116,6 +124,8 @@ export function AnalyzeTab({
   onClearRaceFilter,
   onToggleCompare,
   onQuickSearch,
+  onOpenHorseMemo,
+  onOpenHistory,
   onOpenFeedback,
   onOpenHelp,
   onOpenBatchMatch,
@@ -140,24 +150,38 @@ export function AnalyzeTab({
         onOpenHelp={onOpenHelp}
       />
 
-      {/* クイックツールバー（出馬表バッチ照合 ＋ URL条件コピー） */}
-      <div className="grid grid-cols-2 gap-1.5 border-b border-slate-200/80 bg-slate-50/90 px-3 py-1.5 dark:border-slate-800/80 dark:bg-slate-900/60">
+      {/* クイックツールバー（出馬表・予想ボード ＋ 履歴・保存条件 ＋ 条件URLコピー） */}
+      <div className="grid grid-cols-[1.25fr_0.95fr_0.85fr] gap-1.5 border-b border-slate-200/80 bg-slate-50/90 px-3 py-1.5 dark:border-slate-800/80 dark:bg-slate-900/60">
         <button
           type="button"
           onClick={onOpenBatchMatch}
-          className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-emerald-300/90 bg-white px-2 text-[11px] font-bold text-emerald-800 shadow-2xs transition hover:bg-emerald-50 active:scale-[0.98] dark:border-emerald-500/40 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-500/15"
+          className="flex h-9 items-center justify-center gap-1 rounded-xl border border-emerald-300/90 bg-white px-2 text-[11px] font-bold text-emerald-800 shadow-2xs transition hover:bg-emerald-50 active:scale-[0.98] dark:border-emerald-500/40 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-500/15"
         >
           <ClipboardList className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">出馬表から一括照合</span>
+          <span className="truncate">出馬表・ボード</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenHistory}
+          className="flex h-9 items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-2 text-[11px] font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          <Clock className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+          <span className="truncate">履歴・保存</span>
+          {savedHistoryBadgeCount > 0 && (
+            <span className="rounded-full bg-slate-100 px-1 py-0.2 text-[9px] font-bold text-slate-600 tabular-nums dark:bg-slate-800 dark:text-slate-300">
+              {savedHistoryBadgeCount}
+            </span>
+          )}
         </button>
 
         <button
           type="button"
           onClick={onCopyShareUrl}
-          className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2 text-[11px] font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          className="flex h-9 items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-2 text-[11px] font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
         >
           <Link2 className="h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
-          <span className="truncate">この条件のURLをコピー</span>
+          <span className="truncate">URL共有</span>
         </button>
       </div>
 
@@ -309,8 +333,10 @@ export function AnalyzeTab({
                 result={item}
                 isPinned={compareSet.has(item.id)}
                 isTrayFull={isTrayFull}
+                horseMemo={horseMemos[toHorseMemoKey(item.horse_name)]}
                 onTogglePin={onToggleCompare}
                 onQuickSearch={onQuickSearch}
+                onOpenHorseMemo={onOpenHorseMemo}
               />
             ))}
 

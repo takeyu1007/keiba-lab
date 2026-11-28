@@ -1,5 +1,6 @@
-import { Check, ExternalLink, Plus, Search } from 'lucide-react';
+import { Check, ExternalLink, Plus, Search, StickyNote } from 'lucide-react';
 import type { RaceResult } from '../types/keiba';
+import type { HorseMemo } from '../lib/userStore';
 import {
   buildNetkeibaHorseSearchUrl,
   formatWeightDiff,
@@ -13,16 +14,20 @@ interface RaceResultCardProps {
   result: RaceResult;
   isPinned: boolean;
   isTrayFull: boolean;
+  horseMemo?: HorseMemo;
   onTogglePin: (id: number) => void;
   onQuickSearch: (type: 'horse' | 'jockey', name: string) => void;
+  onOpenHorseMemo: (horseName: string) => void;
 }
 
 export function RaceResultCard({
   result,
   isPinned,
   isTrayFull,
+  horseMemo,
   onTogglePin,
   onQuickSearch,
+  onOpenHorseMemo,
 }: RaceResultCardProps) {
   const frameStyle = getFrameColorStyle(result.frame_no);
   const isScratched = result.finish_order >= 99 && result.popularity === null;
@@ -196,8 +201,27 @@ export function RaceResultCard({
         </div>
       </div>
 
+      {/* 馬メモ記入済みバッジ（タップで即編集） */}
+      {horseMemo && (
+        <button
+          type="button"
+          onClick={() => onOpenHorseMemo(result.horse_name)}
+          className="mt-2 flex w-full items-center gap-1.5 rounded-xl border border-amber-200/90 bg-amber-50/70 px-2.5 py-1.5 text-left text-[11px] text-amber-900 transition hover:bg-amber-100/70 active:scale-[0.99] dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
+        >
+          <StickyNote className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+          <div className="min-w-0 flex-1 truncate">
+            {horseMemo.tags.length > 0 && (
+              <span className="mr-1 font-bold">
+                [{horseMemo.tags.slice(0, 2).join('・')}]
+              </span>
+            )}
+            <span>{horseMemo.memo || 'メモを編集'}</span>
+          </div>
+        </button>
+      )}
+
       {/* 4段目: アクションボタン */}
-      <div className="mt-2.5 flex items-center justify-between gap-2">
+      <div className="mt-2.5 flex items-center justify-between gap-1.5">
         <button
           type="button"
           onClick={() => onTogglePin(result.id)}
@@ -223,11 +247,25 @@ export function RaceResultCard({
           )}
         </button>
 
+        <button
+          type="button"
+          onClick={() => onOpenHorseMemo(result.horse_name)}
+          aria-label={`${result.horse_name}の馬メモを編集`}
+          className={`inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-xl border px-2.5 text-xs font-semibold transition active:scale-[0.98] ${
+            horseMemo
+              ? 'border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-500/50 dark:bg-amber-500/20 dark:text-amber-200'
+              : 'border-slate-300 bg-white text-slate-600 hover:border-amber-400 hover:bg-amber-50/50 dark:border-slate-700/90 dark:bg-slate-950/80 dark:text-slate-300'
+          }`}
+        >
+          <StickyNote className="h-3.5 w-3.5" />
+          <span>メモ</span>
+        </button>
+
         <a
           href={buildNetkeibaHorseSearchUrl(result.horse_name)}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-sky-700 transition hover:border-sky-400 hover:bg-sky-50 active:scale-[0.98] dark:border-slate-700/90 dark:bg-slate-950/80 dark:font-medium dark:text-sky-300 dark:hover:border-sky-500/50 dark:hover:bg-slate-900 dark:hover:text-sky-200"
+          className="inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 text-xs font-semibold text-sky-700 transition hover:border-sky-400 hover:bg-sky-50 active:scale-[0.98] dark:border-slate-700/90 dark:bg-slate-950/80 dark:font-medium dark:text-sky-300 dark:hover:border-sky-500/50 dark:hover:bg-slate-900 dark:hover:text-sky-200"
           aria-label={`${result.horse_name}をnetkeibaで検索`}
         >
           <span>netkeiba</span>

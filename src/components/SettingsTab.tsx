@@ -6,14 +6,20 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
+  CloudDownload,
+  CloudUpload,
   Database,
+  Download,
   ExternalLink,
   HardDrive,
   HelpCircle,
   Info,
   KeyRound,
   Layers,
+  LayoutGrid,
   Loader2,
+  Lock,
   Map as MapIcon,
   MessageSquarePlus,
   Moon,
@@ -24,8 +30,10 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  StickyNote,
   Sun,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import type { DbMetadata } from '../types/keiba';
 import type { ResolvedTheme, ThemePreference } from '../lib/theme';
@@ -45,16 +53,29 @@ import {
 } from '../lib/helpGuide';
 import { formatFileSize } from '../lib/format';
 import { resolveAssetUrl } from '../lib/db';
+import {
+  buildUserBackupPayload,
+  validateUserBackupPayload,
+  type UserBackupPayload,
+  type UserDataBundle,
+} from '../lib/userStore';
+import {
+  loadEncryptedCloudBackup,
+  saveEncryptedCloudBackup,
+} from '../lib/cryptoSync';
 import { ApiKeyGuideModal } from './ApiKeyGuideModal';
 import { HelpIconButton } from './HelpGuideModal';
+import { DataLossNoticeBox } from './HorseMemoModal';
 
 interface SettingsTabProps {
   metadata: DbMetadata;
   themePreference: ThemePreference;
   resolvedTheme: ResolvedTheme;
   geminiConfig: GeminiConfig;
+  userData: UserDataBundle;
   defaultOpenGemini?: boolean;
   defaultOpenDb?: boolean;
+  defaultOpenBackup?: boolean;
   reloading: boolean;
   togglingChunkId: string | null;
   onChangeTheme: (pref: ThemePreference) => void;
@@ -64,6 +85,13 @@ interface SettingsTabProps {
   onReloadDb: () => void;
   onClearCacheAndReload: () => void;
   onToggleChunk: (chunkId: string, enabled: boolean) => void;
+  onImportUserBackup: (
+    payload: UserBackupPayload,
+    mode: 'merge' | 'overwrite',
+  ) => void;
+  onOpenHorseMemoList: () => void;
+  onOpenSearchHistory: () => void;
+  onOpenPredictionBoard: () => void;
   onOpenFeedback: (category?: FeedbackCategory) => void;
   onOpenHelp: (topic: HelpTopicId) => void;
 }
@@ -94,8 +122,10 @@ export function SettingsTab({
   themePreference,
   resolvedTheme,
   geminiConfig,
+  userData,
   defaultOpenGemini = false,
   defaultOpenDb = false,
+  defaultOpenBackup = false,
   reloading,
   togglingChunkId,
   onChangeTheme,
@@ -105,18 +135,31 @@ export function SettingsTab({
   onReloadDb,
   onClearCacheAndReload,
   onToggleChunk,
+  onImportUserBackup,
+  onOpenHorseMemoList,
+  onOpenSearchHistory,
+  onOpenPredictionBoard,
   onOpenFeedback,
   onOpenHelp,
 }: SettingsTabProps) {
   const hasSavedKey = geminiConfig.apiKey.trim().length > 0;
 
-  // 各設定セクションの折りたたみ状態（未設定のGemini API、または比較タブから直接遷移時のみ自動展開）
+  // 各設定セクションの折りたたみ状態（未設定のGemini API、または直接遷移時のみ自動展開）
   const [themeOpen, setThemeOpen] = useState(false);
   const [geminiOpen, setGeminiOpen] = useState(
     () => defaultOpenGemini || !hasSavedKey,
   );
+  const [backupOpen, setBackupOpen] = useState(() => defaultOpenBackup);
   const [dbOpen, setDbOpen] = useState(() => defaultOpenDb);
   const [raceListOpen, setRaceListOpen] = useState(false);
+
+  // マイデータ バックアップ・暗号化同期UI状態
+  const [restoreMode, setRestoreMode] = useState<'merge' | 'overwrite'>('merge');
+  const [syncPassphrase, setSyncPassphrase] = useState('');
+  const [syncBusy, setSyncBusy] = useState<'save' | 'load' | null>(null);
+  const [syncStatus, setSyncStatus] = useState<
+    { type: 'ok' | 'error'; message: string } | null
+  >(null);
 
   // 保存済みキーは平文・初期値に出さず、新規入力／上書き入力専用とする
   const [apiKeyInput, setApiKeyInput] = useState('');
@@ -227,6 +270,125 @@ export function SettingsTab({
   const themeSummary =
     (resolvedTheme === 'dark' ? 'ダーク' : 'ライト') +
     (themePreference === 'system' ? '（端末追従）' : '');
+
+  const horseMemoCount = Object.keys(userData.horseMemos).length;
+  const boardCount = Object.keys(userData.predictionBoards).length;
+  const historyPresetCount =
+    userData.searchHistory.length + userData.searchPresets.length;
+
+  const handleExportJson = () => {
+    const payload = buildUserBackupPayload(userData);
+    const json = JSON.stringify(payload, null, 2);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const d = new Date();
+    const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `keibalab-backup-${ymd}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setSyncStatus({
+      type: 'ok',
+      message: `JSONファイル（馬メモ${horseMemoCount}件・ボード${boardCount}件）を保存しました。`,
+    });
+  };
+
+  const handleImportJsonFile = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as unknown;
+      const valid = validateUserBackupPayload(parsed);
+      onImportUserBackup(valid, restoreMode);
+      setSyncStatus({
+        type: 'ok',
+        message: `JSONファイルから復元しました（${restoreMode === 'merge' ? 'マージ統合' : '上書き'}）。`,
+      });
+    } catch (err) {
+      setSyncStatus({
+        type: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'JSONファイルの読み込みに失敗しました。',
+      });
+    }
+  };
+
+  const handleCloudSave = async () => {
+    if (syncPassphrase.trim().length < 4) {
+      setSyncStatus({
+        type: 'error',
+        message: '合言葉は4文字以上で入力してください。',
+      });
+      return;
+    }
+    setSyncBusy('save');
+    setSyncStatus(null);
+    try {
+      const payload = buildUserBackupPayload(userData);
+      const res = await saveEncryptedCloudBackup(payload, syncPassphrase);
+      setSyncStatus({
+        type: 'ok',
+        message: `端末内でAES-256-GCM暗号化し、クラウドへ保存しました（${(res.sizeChars / 1024).toFixed(1)}KB）。`,
+      });
+    } catch (err) {
+      setSyncStatus({
+        type: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'クラウド保存中にエラーが発生しました。',
+      });
+    } finally {
+      setSyncBusy(null);
+    }
+  };
+
+  const handleCloudLoad = async () => {
+    if (syncPassphrase.trim().length < 4) {
+      setSyncStatus({
+        type: 'error',
+        message: '合言葉は4文字以上で入力してください。',
+      });
+      return;
+    }
+    setSyncBusy('load');
+    setSyncStatus(null);
+    try {
+      const loaded = await loadEncryptedCloudBackup(syncPassphrase);
+      if (!loaded) {
+        setSyncStatus({
+          type: 'error',
+          message:
+            'この合言葉に対応するバックアップが見つかりませんでした。',
+        });
+        return;
+      }
+      onImportUserBackup(loaded.payload, restoreMode);
+      setSyncStatus({
+        type: 'ok',
+        message: `クラウドから復号・復元しました（${restoreMode === 'merge' ? 'マージ統合' : '上書き'}）。`,
+      });
+    } catch (err) {
+      setSyncStatus({
+        type: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'クラウド復元中にエラーが発生しました。',
+      });
+    } finally {
+      setSyncBusy(null);
+    }
+  };
 
   const raceSummaryLabel = (() => {
     if (metadata.raceNames.length === 0) return 'チャンク未選択';
@@ -763,7 +925,193 @@ export function SettingsTab({
           </div>
         </CollapsibleCard>
 
-        {/* 折りたたみ ③：データベース管理（SQLite状態 ＋ 分割チャンク ＋ IndexedDBキャッシュを1つに統合） */}
+        {/* 折りたたみ ③：マイデータ・バックアップ・ゼロ知識暗号化同期 */}
+        <CollapsibleCard
+          id="backup-settings"
+          icon={<Lock className="h-4 w-4" />}
+          iconBoxClass="bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30"
+          title="マイデータ・バックアップ・同期"
+          summary={`メモ${horseMemoCount}・ボード${boardCount}`}
+          open={backupOpen}
+          onToggle={() => setBackupOpen((prev) => !prev)}
+        >
+          <div className="space-y-3.5">
+            {/* マイデータ一覧へのショートカット */}
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={onOpenHorseMemoList}
+                className="flex flex-col items-center justify-center gap-1 rounded-xl border border-amber-200 bg-amber-50/70 px-2 py-2 text-center transition hover:bg-amber-100/70 active:scale-95 dark:border-amber-500/30 dark:bg-amber-500/10"
+              >
+                <StickyNote className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                <span className="text-[10.5px] font-bold text-slate-900 dark:text-slate-100">
+                  馬メモ ({horseMemoCount})
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenSearchHistory}
+                className="flex flex-col items-center justify-center gap-1 rounded-xl border border-sky-200 bg-sky-50/70 px-2 py-2 text-center transition hover:bg-sky-100/70 active:scale-95 dark:border-sky-500/30 dark:bg-sky-500/10"
+              >
+                <Clock className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                <span className="text-[10.5px] font-bold text-slate-900 dark:text-slate-100">
+                  履歴/保存 ({historyPresetCount})
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenPredictionBoard}
+                className="flex flex-col items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2 py-2 text-center transition hover:bg-emerald-100/70 active:scale-95 dark:border-emerald-500/30 dark:bg-emerald-500/10"
+              >
+                <LayoutGrid className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <span className="text-[10.5px] font-bold text-slate-900 dark:text-slate-100">
+                  予想ボード ({boardCount})
+                </span>
+              </button>
+            </div>
+
+            {/* データ消失に関する注意喚起 */}
+            <DataLossNoticeBox />
+
+            {/* 復元モード切替（マージ / 上書き） */}
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-800 dark:bg-slate-950/60">
+              <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                復元時の反映方法
+              </span>
+              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[10px] font-bold dark:border-slate-700 dark:bg-slate-900">
+                <button
+                  type="button"
+                  onClick={() => setRestoreMode('merge')}
+                  className={`rounded-md px-2 py-1 transition ${
+                    restoreMode === 'merge'
+                      ? 'bg-emerald-600 text-white dark:bg-emerald-500 dark:text-slate-950'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  マージ統合
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRestoreMode('overwrite')}
+                  className={`rounded-md px-2 py-1 transition ${
+                    restoreMode === 'overwrite'
+                      ? 'bg-rose-600 text-white dark:bg-rose-500 dark:text-slate-950'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  上書き置換
+                </button>
+              </div>
+            </div>
+
+            {/* ① ローカル JSON バックアップ／復元 */}
+            <div className="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                  ① ファイル保存・復元（JSON）
+                </span>
+                <HelpIconButton
+                  size="xs"
+                  label="バックアップ・同期の詳しい説明"
+                  onClick={() => onOpenHelp('user_data')}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportJson}
+                  className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 active:scale-[0.98] dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>JSON保存</span>
+                </button>
+                <label className="flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700 transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>JSON復元</span>
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={(e) => void handleImportJsonFile(e)}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* ② ゼロ知識・暗号化クラウド同期（合言葉方式・任意） */}
+            <div className="space-y-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>② 合言葉クラウド同期（ゼロ知識暗号化・任意）</span>
+              </div>
+              <p className="rounded-lg bg-slate-50 px-2.5 py-2 text-[10.5px] leading-relaxed text-slate-600 ring-1 ring-slate-200/80 dark:bg-slate-950/70 dark:text-slate-300 dark:ring-slate-800">
+                ※端末内で暗号化（AES-256-GCM）してから送信するため、アプリ運営者を含め第三者がメモの中身を見ることは技術的に不可能です。合言葉を忘れると復元できないため必ず控えてください。
+              </p>
+
+              <input
+                type="password"
+                value={syncPassphrase}
+                onChange={(e) => {
+                  setSyncPassphrase(e.target.value);
+                  setSyncStatus(null);
+                }}
+                placeholder="同期用の合言葉（4文字以上・他人と被らない語）"
+                aria-label="クラウド同期用の合言葉"
+                autoComplete="off"
+                className="h-10 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 text-base text-slate-900 placeholder:text-xs placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCloudSave()}
+                  disabled={syncBusy !== null || syncPassphrase.trim().length < 4}
+                  className="flex h-9 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-xs font-bold text-white transition hover:bg-emerald-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 dark:bg-emerald-500 dark:text-slate-950 dark:disabled:bg-slate-800 dark:disabled:text-slate-600"
+                >
+                  {syncBusy === 'save' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <CloudUpload className="h-3.5 w-3.5" />
+                  )}
+                  <span>暗号化して保存</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCloudLoad()}
+                  disabled={syncBusy !== null || syncPassphrase.trim().length < 4}
+                  className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 text-xs font-bold text-sky-800 transition hover:bg-sky-100 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:border-sky-500/40 dark:bg-sky-500/15 dark:text-sky-200"
+                >
+                  {syncBusy === 'load' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <CloudDownload className="h-3.5 w-3.5" />
+                  )}
+                  <span>クラウド復元</span>
+                </button>
+              </div>
+            </div>
+
+            {syncStatus && (
+              <div
+                role={syncStatus.type === 'error' ? 'alert' : 'status'}
+                className={`flex items-start gap-2 rounded-xl border p-2.5 text-[11px] leading-relaxed ${
+                  syncStatus.type === 'ok'
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200'
+                    : 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-200'
+                }`}
+              >
+                {syncStatus.type === 'ok' ? (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                )}
+                <span>{syncStatus.message}</span>
+              </div>
+            )}
+          </div>
+        </CollapsibleCard>
+
+        {/* 折りたたみ ④：データベース管理（SQLite状態 ＋ 分割チャンク ＋ IndexedDBキャッシュを1つに統合） */}
         <CollapsibleCard
           id="db-settings"
           icon={<Database className="h-4 w-4" />}

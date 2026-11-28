@@ -1,4 +1,5 @@
 import type { SearchEntity } from '../types/keiba';
+import type { PredictionBoardEntry } from './userStore';
 import { JOCKEY_READINGS, normalizeForSearch } from './searchNormalize';
 
 export interface BatchMatchResult {
@@ -156,7 +157,9 @@ export function matchRacecardText(
   };
 
   for (const rawLine of lines) {
-    const rawTokens = rawLine
+    // スマホnetkeibaのコピペで馬名と騎手名の間に挟まる「のデータベース」を空白へ置換
+    const sanitizedLine = rawLine.replace(/のデータベース/g, ' ');
+    const rawTokens = sanitizedLine
       .split(TOKEN_SPLIT_RE)
       .map((t) => t.trim())
       .filter(Boolean);
@@ -201,7 +204,7 @@ export function matchRacecardText(
     }
 
     // Step B: 行全体の正規化文字列に対する部分一致（空白なし連結コピペ対応）
-    const lineNorm = normalizeForSearch(rawLine);
+    const lineNorm = normalizeForSearch(sanitizedLine);
     if (lineNorm.length >= 2) {
       let maskedLine = lineNorm;
       for (const entry of horseSubEntries) {
@@ -236,4 +239,248 @@ export function matchRacecardText(
     matchedJockeys,
     nonEmptyLineCount: lines.length,
   };
+}
+
+const NOISE_KATAKANA_TOKENS = new Set([
+  'データベース',
+  'タイム指数',
+  'スピード指数',
+  'スコア',
+  'チェック',
+  'オッズ',
+  'ニュース',
+  'コラム',
+  'コメント',
+  'コピー',
+  'ブリンカー',
+  'レース',
+  'ジャパン',
+  'カップ',
+  'ステークス',
+  '記念',
+  'ダービー',
+  'オークス',
+  'スプリント',
+  'マイル',
+  'チャンピオンシップ',
+]);
+
+function extractWeightCarried(text: string): number | null {
+  const normalized = text.normalize('NFKC');
+  const m = normalized.match(/(?:^|[\s\u3000\t])(4[89]|5[0-9]|6[0-2])\.([05])(?=$|[\s\u3000\t])/);
+  if (!m) return null;
+  return Number(`${m[1]}.${m[2]}`);
+}
+
+function extractOdds(text: string, weightCarried: number | null): number | null {
+  const normalized = text.normalize('NFKC');
+  // 明示的に「倍」付きオッズがあれば最優先
+  const explicit = normalized.match(/(\d{1,3}\.\d)\s*倍/);
+  if (explicit) return Number(explicit[1]);
+
+  // 小数点1桁の数値候補から斤量以外を抽出（netkeibaスマホは「36.4\n9人気」、PCは末尾側に出現）
+  const matches = Array.from(normalized.matchAll(/(?:^|[\s\u3000\t])(\d{1,3}\.\d)(?=$|[\s\u3000\t])/g));
+  const candidates = matches
+    .map((m) => Number(m[1]))
+    .filter((n) => {
+      if (!Number.isFinite(n) || n < 1.0 || n > 999.9) return false;
+      if (weightCarried !== null && Math.abs(n - weightCarried) < 0.01) return false;
+      // 斤量帯（48.0〜62.0 の .0/.5）が単独で出た場合、他にオッズ候補があれば除外
+      return true;
+    });
+  if (candidates.length === 0) return null;
+  // 最後に出現した小数（オッズは斤量より後ろに出ることが多い）を優先
+  return candidates[candidates.length - 1];
+}
+
+function extractFallbackKatakanaHorseName(
+  rawLine: string,
+  jockeyNormSet: Set<string>,
+): string | null {
+  const cleanedLine = rawLine
+    .replace(/のデータベース.*/g, '')
+    .replace(/[牡牝セ]\d+/g, ' ')
+    .replace(/\d+人気/g, ' ');
+  const tokens = cleanedLine.split(TOKEN_SPLIT_RE).filter(Boolean);
+  for (const tok of tokens) {
+    const stripped = stripHorseMarkers(tok).trim();
+    if (!/^[ァ-ヶーヴ]{3,10}$/.test(stripped)) continue;
+    if (NOISE_KATAKANA_TOKENS.has(stripped)) continue;
+    const norm = normalizeForSearch(stripped);
+    if (jockeyNormSet.has(norm)) continue;
+    return stripped;
+  }
+  return null;
+}
+
+/**
+ * 週末予想ボード用：JRA・netkeiba 出馬表コピペ（単一行・スマホ複数行両対応）から
+ * 枠番・馬番・馬名（G1初出走馬含む）・騎手名・斤量・当日単勝オッズを行単位で構造化抽出する
+ */
+export function parseRacecardEntries(
+  rawText: string,
+  horseEntities: SearchEntity[],
+  jockeyEntities: SearchEntity[],
+): PredictionBoardEntry[] {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+  if (lines.length === 0) return [];
+
+  // 馬名・騎手名の高速ルックアップ準備
+  const horseByExact = new Map<string, SearchEntity>();
+  const horseSubEntries: Array<{ norm: string; entity: SearchEntity }> = [];
+  for (const h of horseEntities) {
+    const norm = normalizeForSearch(h.name);
+    if (!norm) continue;
+    horseByExact.set(norm, h);
+    if (norm.length >= 3) horseSubEntries.push({ norm, entity: h });
+  }
+  horseSubEntries.sort((a, b) => b.norm.length - a.norm.length);
+
+  const jockeyNormSet = new Set<string>();
+  for (const j of jockeyEntities) {
+    jockeyNormSet.add(normalizeForSearch(j.name));
+    const noInit = j.name.replace(/^[A-Za-zＡ-Ｚ]\s*[.．・]\s*/, '');
+    if (noInit) jockeyNormSet.add(normalizeForSearch(noInit));
+  }
+
+  // 単一行形式かスマホ複数行形式かを自動判定してブロック化
+  // （「1」「ヘデントール」「牡5 ...」「36.4」「9人気」のような複数行も自然に1頭へ束ねる）
+  interface RawBlock {
+    frameNo: number | null;
+    horseNo: number | null;
+    horseName: string;
+    horseId: number | null;
+    lines: string[];
+  }
+
+  const blocks: RawBlock[] = [];
+  let pendingHorseNo: number | null = null;
+  let pendingFrameNo: number | null = null;
+
+  const findHorseInLine = (
+    line: string,
+  ): { name: string; id: number | null } | null => {
+    // 1) DB既存馬（完全トークン一致 → 長い順部分一致）
+    const cleanedLine = line.replace(/のデータベース/g, ' ');
+    const tokens = cleanedLine.split(TOKEN_SPLIT_RE).filter(Boolean);
+    for (const tok of tokens) {
+      const stripped = stripHorseMarkers(tok);
+      const norm = normalizeForSearch(stripped);
+      const exact = horseByExact.get(norm);
+      if (exact) return { name: exact.name, id: exact.id };
+    }
+    const lineNorm = normalizeForSearch(cleanedLine);
+    for (const entry of horseSubEntries) {
+      if (lineNorm.includes(entry.norm)) {
+        return { name: entry.entity.name, id: entry.entity.id };
+      }
+    }
+    // 2) DB未登録の新規G1出走馬（カタカナ馬名フォールバック）
+    const fallback = extractFallbackKatakanaHorseName(line, jockeyNormSet);
+    if (fallback) return { name: fallback, id: null };
+    return null;
+  };
+
+  for (const rawLine of lines) {
+    const nfkc = rawLine.normalize('NFKC').trim();
+
+    // 単独の整数行（スマホnetkeibaの馬番「1」〜「18」）
+    if (/^\d{1,2}$/.test(nfkc)) {
+      const num = Number(nfkc);
+      if (num >= 1 && num <= 18) {
+        pendingHorseNo = num;
+        continue;
+      }
+    }
+
+    // 行頭に「枠番 馬番」または「馬番」がある行（例: "1 1 ドウデュース ..."）
+    const leadTwo = nfkc.match(/^([1-8])[\s\t]+(\d{1,2})[\s\t]+(.+)$/);
+    const leadOne = !leadTwo ? nfkc.match(/^(\d{1,2})[\s\t]+(.+)$/) : null;
+    let bodyLine = rawLine;
+    let lineFrame: number | null = null;
+    let lineHorseNo: number | null = null;
+    if (leadTwo) {
+      const f = Number(leadTwo[1]);
+      const hn = Number(leadTwo[2]);
+      if (hn >= 1 && hn <= 18) {
+        lineFrame = f;
+        lineHorseNo = hn;
+        bodyLine = leadTwo[3];
+      }
+    } else if (leadOne) {
+      const hn = Number(leadOne[1]);
+      if (hn >= 1 && hn <= 18) {
+        lineHorseNo = hn;
+        bodyLine = leadOne[2];
+      }
+    }
+
+    // スマホnetkeibaの「牡5 ヘデントールのデータベースマーカンド 58.0」行は直前馬の付帯情報
+    const isDetailContinuation =
+      /^[牡牝セ]\d+/.test(nfkc) ||
+      /^\d{1,3}\.\d$/.test(nfkc) ||
+      /^\d{1,2}人気/.test(nfkc);
+
+    if (isDetailContinuation && blocks.length > 0 && lineHorseNo === null) {
+      blocks[blocks.length - 1].lines.push(rawLine);
+      continue;
+    }
+
+    const foundHorse = findHorseInLine(bodyLine);
+    if (foundHorse) {
+      const horseKey = normalizeForSearch(foundHorse.name);
+      const prev = blocks[blocks.length - 1];
+      if (prev && normalizeForSearch(prev.horseName) === horseKey && lineHorseNo === null) {
+        prev.lines.push(rawLine);
+        continue;
+      }
+      blocks.push({
+        frameNo: lineFrame ?? pendingFrameNo,
+        horseNo: lineHorseNo ?? pendingHorseNo,
+        horseName: foundHorse.name,
+        horseId: foundHorse.id,
+        lines: [bodyLine],
+      });
+      pendingHorseNo = null;
+      pendingFrameNo = null;
+    } else if (blocks.length > 0) {
+      blocks[blocks.length - 1].lines.push(rawLine);
+    }
+  }
+
+  // 重複排除しながら各ブロックから騎手・斤量・オッズを抽出
+  const seenKeys = new Set<string>();
+  const results: PredictionBoardEntry[] = [];
+
+  for (const blk of blocks) {
+    const horseKey = normalizeForSearch(blk.horseName);
+    if (!horseKey || seenKeys.has(horseKey)) continue;
+    seenKeys.add(horseKey);
+
+    const joinedText = blk.lines.join(' ');
+    const matched = matchRacecardText(joinedText, [], jockeyEntities);
+    const jockey = matched.matchedJockeys[0] ?? null;
+    const weightCarried = extractWeightCarried(joinedText);
+    const odds = extractOdds(joinedText, weightCarried);
+
+    results.push({
+      horseKey,
+      horseName: blk.horseName,
+      horseId: blk.horseId,
+      jockeyName: jockey?.name ?? null,
+      jockeyId: jockey?.id ?? null,
+      frameNo: blk.frameNo,
+      horseNo: blk.horseNo,
+      weightCarried,
+      odds,
+      mark: '',
+      raceMemo: '',
+      winProbPct: null,
+    });
+  }
+
+  return results;
 }

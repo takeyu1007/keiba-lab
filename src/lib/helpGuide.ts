@@ -5,6 +5,7 @@ export type HelpTopicId =
   | 'summary'
   | 'search_filter'
   | 'batch_match'
+  | 'user_data'
   | 'trends_ai'
   | 'compare_ai'
   | 'settings_db'
@@ -14,6 +15,10 @@ export interface HelpJumpTarget {
   tab: ActiveTab;
   subView?: 'list' | 'trends';
   openBatchMatch?: boolean;
+  openPredictionBoard?: boolean;
+  openHistory?: boolean;
+  openHorseMemos?: boolean;
+  openBackupSettings?: boolean;
   label: string;
 }
 
@@ -124,15 +129,27 @@ export const SITEMAP_GROUPS: readonly SitemapTabGroup[] = [
         jumpTarget: { tab: 'analyze', subView: 'list', label: '検索を開く' },
       },
       {
-        title: '出馬表バッチ照合＆URL条件共有',
+        title: '出馬表バッチ照合＆週末予想ボード',
         summary:
-          'JRA公式やnetkeibaの出馬表コピペから過去G1出走馬・騎手成績を一括照合。現在の絞り込み条件はURLで丸ごと共有できます。',
+          'JRA・netkeiba の出馬表コピペから過去G1出走馬・騎手成績を一括照合。そのまま印（◎○▲△☆消）・予想メモ・期待値EV計算の週末ボードを作成・自動保存できます。',
         helpTopic: 'batch_match',
         jumpTarget: {
           tab: 'analyze',
           subView: 'list',
           openBatchMatch: true,
-          label: '出馬表照合を開く',
+          label: '出馬表・ボードを開く',
+        },
+      },
+      {
+        title: '馬メモ ＆ 検索履歴・ピン留めプリセット',
+        summary:
+          '馬ごとの永続メモ・適性タグ（馬一覧・比較・予想ボード共通）と、直近8件の自動検索履歴＋名前付きピン留め条件を1タップ復元。',
+        helpTopic: 'user_data',
+        jumpTarget: {
+          tab: 'analyze',
+          subView: 'list',
+          openHistory: true,
+          label: '履歴・保存を開く',
         },
       },
       {
@@ -190,6 +207,17 @@ export const SITEMAP_GROUPS: readonly SitemapTabGroup[] = [
     tagline: '要望送信・テーマ切替・Gemini API設定・SQLiteチャンク管理',
     accent: 'slate',
     features: [
+      {
+        title: 'マイデータ・バックアップ＆ゼロ知識暗号化同期',
+        summary:
+          '保存した馬メモ・検索プリセット・週末予想ボードの横断管理、JSONファイル保存／復元、合言葉によるAES-256-GCM暗号化クラウド同期。',
+        helpTopic: 'user_data',
+        jumpTarget: {
+          tab: 'settings',
+          openBackupSettings: true,
+          label: 'バックアップを開く',
+        },
+      },
       {
         title: 'ご意見・要望 / テーマ / Gemini API / DB管理',
         summary:
@@ -317,6 +345,36 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
       },
     ],
   },
+  user_data: {
+    id: 'user_data',
+    shortTitle: 'メモ・同期',
+    title: '馬メモ・履歴・予想ボード・暗号化同期',
+    subtitle: '端末内保存の仕組みと安全なバックアップ方法',
+    badge: 'マイデータ',
+    jumpTarget: {
+      tab: 'settings',
+      openBackupSettings: true,
+      label: 'バックアップ設定を開く',
+    },
+    points: [
+      {
+        heading: '永続「馬メモ」とタグ管理',
+        body: '馬一覧カード・比較テーブル・週末予想ボードのどこからでも馬ごとのメモやタグ（例：重馬場◎・東京向き）を保存できます。設定タブから全馬メモの検索・編集も可能です。',
+      },
+      {
+        heading: '検索履歴（直近8件）＆ピン留めプリセット',
+        body: '条件を変えて検索すると自動で直近8件を保存します。よく使う条件は「★ ピン留め」で名前を付けて固定保存でき、履歴に押し出されず1タップで復元できます。',
+      },
+      {
+        heading: '週末予想ボード（印・メモ・期待値 EV 計算）',
+        body: '出馬表コピペから枠・馬番・斤量・当日単勝オッズまで抽出し、各馬の印（◎○▲△☆消）・今回のメモ・想定勝率(%)を入力すると期待値 EV ＝（想定勝率 ÷ 100）× 単勝オッズ を自動算出（EV 1.0超を強調表示）。レース単位で自動保存されます。',
+      },
+      {
+        heading: 'データ消失リスクとバックアップ（JSON／ゼロ知識暗号化同期）',
+        body: 'データは端末のブラウザ（localStorage）に保存されます。Cookie/サイトデータ削除・シークレットモード・機種変更・iPhone Safariでホーム未追加のまま7日未アクセス時は消える可能性があります（DBキャッシュ削除やアプリ更新では消えません）。設定タブから「JSONファイル保存」または、合言葉でブラウザ内 AES-256-GCM 暗号化してから同期する「合言葉クラウド同期」で保全できます。合言葉自体は送信されないため運営者でも中身を見られません。',
+      },
+    ],
+  },
   trends_ai: {
     id: 'trends_ai',
     shortTitle: '傾向・AI',
@@ -428,6 +486,7 @@ export const HELP_TOPIC_ORDER: readonly HelpTopicId[] = [
   'summary',
   'search_filter',
   'batch_match',
+  'user_data',
   'trends_ai',
   'compare_ai',
   'settings_db',

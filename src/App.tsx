@@ -54,10 +54,33 @@ import { BottomNav } from './components/BottomNav';
 import { FeedbackModal } from './components/FeedbackModal';
 import { RacePickerModal } from './components/RacePickerModal';
 import { HelpGuideModal } from './components/HelpGuideModal';
-import { BatchMatchModal } from './components/BatchMatchModal';
+import {
+  BatchMatchModal,
+  type BatchModalTab,
+} from './components/BatchMatchModal';
+import { HorseMemoModal } from './components/HorseMemoModal';
+import { SearchHistoryModal } from './components/SearchHistoryModal';
 import type { FeedbackCategory } from './lib/feedback';
 import type { HelpJumpTarget, HelpTopicId } from './lib/helpGuide';
 import { decodeFiltersFromHash, encodeFiltersToHash } from './lib/urlState';
+import {
+  loadHorseMemos,
+  loadPredictionBoards,
+  loadSearchHistory,
+  loadSearchPresets,
+  mergeUserDataBundles,
+  recordSearchHistoryEntry,
+  saveHorseMemos,
+  savePredictionBoards,
+  saveSearchHistory,
+  saveSearchPresets,
+  toHorseMemoKey,
+  type HorseMemo,
+  type PredictionBoard,
+  type SearchPreset,
+  type SearchSnapshot,
+  type UserBackupPayload,
+} from './lib/userStore';
 
 const EMPTY_STATS: AggregateStats = {
   total: 0,
@@ -138,18 +161,38 @@ export function App() {
   const [macroError, setMacroError] = useState<string | null>(null);
   const [openGeminiOnSettings, setOpenGeminiOnSettings] = useState(false);
   const [openDbOnSettings, setOpenDbOnSettings] = useState(false);
+  const [openBackupOnSettings, setOpenBackupOnSettings] = useState(false);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('analyze');
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTER_STATE);
   const [rows, setRows] = useState<RaceResult[]>([]);
   const [stats, setStats] = useState<AggregateStats>(EMPTY_STATS);
   const [compareIds, setCompareIds] = useState<number[]>(() => loadCompareIds());
+  const [horseMemos, setHorseMemos] = useState<Record<string, HorseMemo>>(() =>
+    loadHorseMemos(),
+  );
+  const [searchHistory, setSearchHistory] = useState<SearchSnapshot[]>(() =>
+    loadSearchHistory(),
+  );
+  const [searchPresets, setSearchPresets] = useState<SearchPreset[]>(() =>
+    loadSearchPresets(),
+  );
+  const [predictionBoards, setPredictionBoards] = useState<
+    Record<string, PredictionBoard>
+  >(() => loadPredictionBoards());
   const [toast, setToast] = useState<string | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackCategory, setFeedbackCategory] =
     useState<FeedbackCategory>('追加してほしいレース');
   const [racePickerOpen, setRacePickerOpen] = useState(false);
   const [batchMatchOpen, setBatchMatchOpen] = useState(false);
+  const [batchModalInitialTab, setBatchModalInitialTab] =
+    useState<BatchModalTab>('horses');
+  const [horseMemoModal, setHorseMemoModal] = useState<{
+    open: boolean;
+    horseName: string | null;
+  }>({ open: false, horseName: null });
+  const [historyModalOpen, setHistoryModalOpen] = useState(false);
   const [helpTopic, setHelpTopic] = useState<HelpTopicId | null>(null);
   const urlHydratedRef = useRef(false);
 
@@ -226,6 +269,22 @@ export function App() {
   useEffect(() => {
     saveCompareIds(compareIds);
   }, [compareIds]);
+
+  useEffect(() => {
+    saveHorseMemos(horseMemos);
+  }, [horseMemos]);
+
+  useEffect(() => {
+    saveSearchHistory(searchHistory);
+  }, [searchHistory]);
+
+  useEffect(() => {
+    saveSearchPresets(searchPresets);
+  }, [searchPresets]);
+
+  useEffect(() => {
+    savePredictionBoards(predictionBoards);
+  }, [predictionBoards]);
 
   const activeFilterCount = useMemo(() => {
     let count = filters.searchChips.length;
@@ -620,6 +679,7 @@ export function App() {
 
   const handleGoGeminiSettings = useCallback(() => {
     setOpenDbOnSettings(false);
+    setOpenBackupOnSettings(false);
     setOpenGeminiOnSettings(true);
     setActiveTab('settings');
     window.requestAnimationFrame(() => {
@@ -631,6 +691,7 @@ export function App() {
 
   const handleGoDbSettings = useCallback(() => {
     setOpenGeminiOnSettings(false);
+    setOpenBackupOnSettings(false);
     setOpenDbOnSettings(true);
     setActiveTab('settings');
     window.requestAnimationFrame(() => {
@@ -640,11 +701,156 @@ export function App() {
     });
   }, []);
 
+  const handleGoBackupSettings = useCallback(() => {
+    setHorseMemoModal({ open: false, horseName: null });
+    setHistoryModalOpen(false);
+    setBatchMatchOpen(false);
+    setHelpTopic(null);
+    setOpenGeminiOnSettings(false);
+    setOpenDbOnSettings(false);
+    setOpenBackupOnSettings(true);
+    setActiveTab('settings');
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById('backup-settings')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, []);
+
   const handleSelectTab = useCallback((tab: ActiveTab) => {
     setOpenGeminiOnSettings(false);
     setOpenDbOnSettings(false);
+    setOpenBackupOnSettings(false);
     setActiveTab(tab);
   }, []);
+
+  const handleSaveHorseMemo = useCallback(
+    (horseName: string, memo: string, tags: string[]) => {
+      const horseKey = toHorseMemoKey(horseName);
+      if (!horseKey) return;
+      setHorseMemos((prev) => ({
+        ...prev,
+        [horseKey]: {
+          horseKey,
+          horseName,
+          memo,
+          tags,
+          updatedAt: new Date().toISOString(),
+        },
+      }));
+      showToast(`「${horseName}」の馬メモを保存しました`);
+    },
+    [showToast],
+  );
+
+  const handleDeleteHorseMemo = useCallback(
+    (horseKey: string) => {
+      setHorseMemos((prev) => {
+        const next = { ...prev };
+        delete next[horseKey];
+        return next;
+      });
+      showToast('馬メモを削除しました');
+    },
+    [showToast],
+  );
+
+  const handleApplyHistoryHash = useCallback(
+    (hash: string, label: string) => {
+      if (!metadata) return;
+      const decoded = decodeFiltersFromHash(hash, metadata);
+      setFilters(decoded.filters);
+      setAnalyzeSubView(decoded.subView);
+      setActiveTab('analyze');
+      showToast(`条件「${label}」を復元しました`);
+    },
+    [metadata, showToast],
+  );
+
+  const handleSavePreset = useCallback(
+    (name: string, hash: string, summary: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      setSearchPresets((prev) => {
+        const filtered = prev.filter(
+          (p) => !(p.name === trimmed && p.hash === hash),
+        );
+        return [
+          {
+            id: `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+            name: trimmed,
+            hash,
+            summary,
+            savedAt: new Date().toISOString(),
+          },
+          ...filtered,
+        ];
+      });
+      showToast(`「${trimmed}」をピン留め保存しました`);
+    },
+    [showToast],
+  );
+
+  const handleDeletePreset = useCallback(
+    (id: string) => {
+      setSearchPresets((prev) => prev.filter((p) => p.id !== id));
+      showToast('ピン留め条件を削除しました');
+    },
+    [showToast],
+  );
+
+  const handleDeleteHistoryItem = useCallback((id: string) => {
+    setSearchHistory((prev) => prev.filter((h) => h.id !== id));
+  }, []);
+
+  const handleClearHistory = useCallback(() => {
+    setSearchHistory([]);
+    showToast('検索履歴をクリアしました');
+  }, [showToast]);
+
+  const handleSaveBoard = useCallback((board: PredictionBoard) => {
+    setPredictionBoards((prev) => ({
+      ...prev,
+      [board.boardId]: board,
+    }));
+  }, []);
+
+  const handleDeleteBoard = useCallback(
+    (boardId: string) => {
+      setPredictionBoards((prev) => {
+        const next = { ...prev };
+        delete next[boardId];
+        return next;
+      });
+      showToast('予想ボードを削除しました');
+    },
+    [showToast],
+  );
+
+  const handleImportUserBackup = useCallback(
+    (payload: UserBackupPayload, mode: 'merge' | 'overwrite') => {
+      const merged = mergeUserDataBundles(
+        {
+          horseMemos,
+          searchHistory,
+          searchPresets,
+          predictionBoards,
+        },
+        payload,
+        mode,
+      );
+      setHorseMemos(merged.horseMemos);
+      setSearchHistory(merged.searchHistory);
+      setSearchPresets(merged.searchPresets);
+      setPredictionBoards(merged.predictionBoards);
+      showToast(
+        mode === 'merge'
+          ? 'バックアップデータをマージ復元しました'
+          : 'バックアップデータで上書き復元しました',
+      );
+    },
+    [horseMemos, searchHistory, searchPresets, predictionBoards, showToast],
+  );
 
   const handleOpenFeedback = useCallback(
     (category: FeedbackCategory = '追加してほしいレース') => {
@@ -658,20 +864,39 @@ export function App() {
     setHelpTopic(topic);
   }, []);
 
-  const handleJumpFromHelp = useCallback((target: HelpJumpTarget) => {
-    setOpenGeminiOnSettings(false);
-    setOpenDbOnSettings(false);
-    setActiveTab(target.tab);
-    if (target.tab === 'analyze' && target.subView) {
-      setAnalyzeSubView(target.subView);
-    }
-    setHelpTopic(null);
-    if (target.openBatchMatch) {
-      setBatchMatchOpen(true);
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  }, []);
+  const handleJumpFromHelp = useCallback(
+    (target: HelpJumpTarget) => {
+      setOpenGeminiOnSettings(false);
+      setOpenDbOnSettings(false);
+      setOpenBackupOnSettings(false);
+      setHelpTopic(null);
+
+      if (target.openBackupSettings) {
+        handleGoBackupSettings();
+        return;
+      }
+
+      setActiveTab(target.tab);
+      if (target.tab === 'analyze' && target.subView) {
+        setAnalyzeSubView(target.subView);
+      }
+
+      if (target.openPredictionBoard) {
+        setBatchModalInitialTab('board');
+        setBatchMatchOpen(true);
+      } else if (target.openBatchMatch) {
+        setBatchModalInitialTab('horses');
+        setBatchMatchOpen(true);
+      } else if (target.openHistory) {
+        setHistoryModalOpen(true);
+      } else if (target.openHorseMemos) {
+        setHorseMemoModal({ open: true, horseName: null });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [handleGoBackupSettings],
+  );
 
   const selectedRaceStat = useMemo(
     () =>
@@ -773,6 +998,40 @@ export function App() {
 
     return parts.filter(Boolean).join(' / ');
   }, [scopeLabel, filters]);
+
+  const currentEncodedHash = useMemo(
+    () => encodeFiltersToHash(filters, analyzeSubView, metadata),
+    [filters, analyzeSubView, metadata],
+  );
+
+  // フィルタ条件変更時に直近8件の検索履歴を自動保存（デバウンスで連打ノイズを抑制）
+  useEffect(() => {
+    if (!metadata || !urlHydratedRef.current) return;
+    if (!currentEncodedHash) return;
+    const timer = window.setTimeout(() => {
+      setSearchHistory((prev) =>
+        recordSearchHistoryEntry(prev, currentEncodedHash, conditionSummary),
+      );
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [currentEncodedHash, conditionSummary, metadata]);
+
+  const userDataBundle = useMemo(
+    () => ({
+      horseMemos,
+      searchHistory,
+      searchPresets,
+      predictionBoards,
+    }),
+    [horseMemos, searchHistory, searchPresets, predictionBoards],
+  );
+
+  const defaultBoardTitle = useMemo(() => {
+    const yr = metadata?.maxYear || new Date().getFullYear();
+    return selectedRaceStat
+      ? `${yr} ${selectedRaceStat.raceName}`
+      : `${yr} 週末G1予想`;
+  }, [metadata?.maxYear, selectedRaceStat]);
 
   const jockeyBatchScopeLabel = useMemo(() => {
     const parts: string[] = [scopeLabel];
@@ -934,6 +1193,10 @@ export function App() {
                   macroResult={macroResult}
                   macroAnalyzedSig={macroAnalyzedSig}
                   macroError={macroError}
+                  horseMemos={horseMemos}
+                  savedHistoryBadgeCount={
+                    searchHistory.length + searchPresets.length
+                  }
                   onChangeSubView={setAnalyzeSubView}
                   onRunMacroAnalysis={() => void handleRunMacroAnalysis()}
                   onGoGeminiSettings={handleGoGeminiSettings}
@@ -944,9 +1207,16 @@ export function App() {
                   onClearRaceFilter={() => handleSelectRace(null)}
                   onToggleCompare={handleToggleCompare}
                   onQuickSearch={handleQuickSearch}
+                  onOpenHorseMemo={(horseName) =>
+                    setHorseMemoModal({ open: true, horseName })
+                  }
+                  onOpenHistory={() => setHistoryModalOpen(true)}
                   onOpenFeedback={handleOpenFeedback}
                   onOpenHelp={handleOpenHelp}
-                  onOpenBatchMatch={() => setBatchMatchOpen(true)}
+                  onOpenBatchMatch={() => {
+                    setBatchModalInitialTab('horses');
+                    setBatchMatchOpen(true);
+                  }}
                   onCopyShareUrl={() => void handleCopyShareUrl()}
                 />
               )}
@@ -955,6 +1225,7 @@ export function App() {
                 <CompareTab
                   items={compareItems}
                   missingCount={missingCompareCount}
+                  horseMemos={horseMemos}
                   geminiConfig={geminiConfig}
                   userFocus={aiUserFocus}
                   analyzing={aiAnalyzing}
@@ -968,8 +1239,14 @@ export function App() {
                   onGoAnalyze={() => handleSelectTab('analyze')}
                   onGoSettings={handleGoGeminiSettings}
                   onGoDbSettings={handleGoDbSettings}
+                  onOpenHorseMemo={(horseName) =>
+                    setHorseMemoModal({ open: true, horseName })
+                  }
                   onOpenHelp={handleOpenHelp}
-                  onOpenBatchMatch={() => setBatchMatchOpen(true)}
+                  onOpenBatchMatch={() => {
+                    setBatchModalInitialTab('horses');
+                    setBatchMatchOpen(true);
+                  }}
                 />
               )}
 
@@ -986,8 +1263,10 @@ export function App() {
                   themePreference={themePreference}
                   resolvedTheme={resolvedTheme}
                   geminiConfig={geminiConfig}
+                  userData={userDataBundle}
                   defaultOpenGemini={openGeminiOnSettings}
                   defaultOpenDb={openDbOnSettings}
+                  defaultOpenBackup={openBackupOnSettings}
                   reloading={reloading}
                   togglingChunkId={togglingChunkId}
                   onChangeTheme={handleChangeTheme}
@@ -1001,6 +1280,15 @@ export function App() {
                   onToggleChunk={(id, enabled) =>
                     void handleToggleChunk(id, enabled)
                   }
+                  onImportUserBackup={handleImportUserBackup}
+                  onOpenHorseMemoList={() =>
+                    setHorseMemoModal({ open: true, horseName: null })
+                  }
+                  onOpenSearchHistory={() => setHistoryModalOpen(true)}
+                  onOpenPredictionBoard={() => {
+                    setBatchModalInitialTab('board');
+                    setBatchMatchOpen(true);
+                  }}
                   onOpenFeedback={handleOpenFeedback}
                   onOpenHelp={handleOpenHelp}
                 />
@@ -1080,16 +1368,58 @@ export function App() {
 
             <BatchMatchModal
               open={batchMatchOpen}
+              initialTab={batchModalInitialTab}
+              defaultBoardTitle={defaultBoardTitle}
               jockeyScopeLabel={jockeyBatchScopeLabel}
               horseEntities={metadata.horseEntities}
               jockeyEntities={metadata.jockeyEntities}
+              horseMemos={horseMemos}
+              predictionBoards={predictionBoards}
               getHorseSummaries={getBatchHorseSummaries}
               getJockeySummaries={getBatchJockeySummaries}
               onApplyHorseFilter={handleApplyBatchHorses}
               onApplyJockeyFilter={handleApplyBatchJockeys}
               onAddToCompare={handleAddBatchToCompare}
+              onSaveBoard={handleSaveBoard}
+              onDeleteBoard={handleDeleteBoard}
+              onOpenHorseMemo={(horseName) =>
+                setHorseMemoModal({ open: true, horseName })
+              }
+              onGoBackupSettings={handleGoBackupSettings}
               onOpenHelp={handleOpenHelp}
               onClose={() => setBatchMatchOpen(false)}
+            />
+
+            <SearchHistoryModal
+              open={historyModalOpen}
+              currentHash={currentEncodedHash}
+              currentSummary={conditionSummary}
+              history={searchHistory}
+              presets={searchPresets}
+              onApplyHash={handleApplyHistoryHash}
+              onSavePreset={handleSavePreset}
+              onDeletePreset={handleDeletePreset}
+              onDeleteHistoryItem={handleDeleteHistoryItem}
+              onClearHistory={handleClearHistory}
+              onGoBackupSettings={handleGoBackupSettings}
+              onOpenHelp={handleOpenHelp}
+              onClose={() => setHistoryModalOpen(false)}
+            />
+
+            <HorseMemoModal
+              open={horseMemoModal.open}
+              targetHorseName={horseMemoModal.horseName}
+              horseMemos={horseMemos}
+              onSelectHorse={(horseName) =>
+                setHorseMemoModal((prev) => ({ ...prev, horseName }))
+              }
+              onSaveMemo={handleSaveHorseMemo}
+              onDeleteMemo={handleDeleteHorseMemo}
+              onGoBackupSettings={handleGoBackupSettings}
+              onOpenHelp={handleOpenHelp}
+              onClose={() =>
+                setHorseMemoModal({ open: false, horseName: null })
+              }
             />
 
             <HelpGuideModal

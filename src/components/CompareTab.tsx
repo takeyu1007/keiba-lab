@@ -14,10 +14,12 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
+  StickyNote,
   Trash2,
   X,
 } from 'lucide-react';
 import type { RaceResult } from '../types/keiba';
+import { toHorseMemoKey, type HorseMemo } from '../lib/userStore';
 import {
   BASE_FACT_REPORT_SECTIONS,
   formatFactReportMarkdown,
@@ -41,6 +43,7 @@ import { HelpIconButton } from './HelpGuideModal';
 interface CompareTabProps {
   items: RaceResult[];
   missingCount: number;
+  horseMemos: Record<string, HorseMemo>;
   geminiConfig: GeminiConfig;
   userFocus: string;
   analyzing: boolean;
@@ -54,6 +57,7 @@ interface CompareTabProps {
   onGoAnalyze: () => void;
   onGoSettings: () => void;
   onGoDbSettings: () => void;
+  onOpenHorseMemo: (horseName: string) => void;
   onOpenHelp: (topic: HelpTopicId) => void;
   onOpenBatchMatch: () => void;
 }
@@ -65,6 +69,7 @@ function normalizeIdSignature(ids: number[]): string {
 export function CompareTab({
   items,
   missingCount,
+  horseMemos,
   geminiConfig,
   userFocus,
   analyzing,
@@ -78,6 +83,7 @@ export function CompareTab({
   onGoAnalyze,
   onGoSettings,
   onGoDbSettings,
+  onOpenHorseMemo,
   onOpenHelp,
   onOpenBatchMatch,
 }: CompareTabProps) {
@@ -457,6 +463,42 @@ export function CompareTab({
                         )}
                       </td>
                     ))}
+                  </CompareRow>
+
+                  <CompareRow label="馬メモ">
+                    {items.map((item) => {
+                      const memo = horseMemos[toHorseMemoKey(item.horse_name)];
+                      return (
+                        <td
+                          key={item.id}
+                          className="border-r border-slate-200 px-2 py-2 align-top last:border-r-0 dark:border-slate-800/60"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onOpenHorseMemo(item.horse_name)}
+                            className={`flex w-full items-start gap-1 rounded-lg border px-1.5 py-1 text-left text-[10.5px] transition active:scale-95 ${
+                              memo
+                                ? 'border-amber-300 bg-amber-50/80 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200'
+                                : 'border-dashed border-slate-300 text-slate-400 hover:border-amber-400 hover:text-amber-700 dark:border-slate-700 dark:text-slate-500'
+                            }`}
+                          >
+                            <StickyNote className="mt-0.5 h-3 w-3 shrink-0" />
+                            <span className="line-clamp-2 min-w-0 flex-1 leading-snug">
+                              {memo
+                                ? [
+                                    memo.tags.length > 0
+                                      ? `[${memo.tags.slice(0, 2).join('・')}]`
+                                      : '',
+                                    memo.memo,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' ')
+                                : 'メモを追加'}
+                            </span>
+                          </button>
+                        </td>
+                      );
+                    })}
                   </CompareRow>
 
                   <CompareRow label="詳細">
