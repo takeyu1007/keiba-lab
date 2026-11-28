@@ -359,7 +359,7 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
       },
       {
         heading: 'Gemini APIキーの安全な保存（BYOK）',
-        body: 'APIキーはあなたの端末ブラウザ内（localStorage）だけに保存され、Google Gemini API へ直接送信されます。設定タブ内に全10画面の画像付き取得ガイドを用意しています。',
+        body: 'APIキーはあなたの端末ブラウザ内（localStorage）だけに保存され、Google Gemini API へ直接送信されます。設定タブ内に実際の無料枠確認画面を含む全11画面の画像付き取得ガイドを用意しています。',
       },
       {
         heading: 'SQLite チャンク分割とキャッシュ',

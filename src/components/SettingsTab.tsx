@@ -44,6 +44,7 @@ import {
   type HelpTopicId,
 } from '../lib/helpGuide';
 import { formatFileSize } from '../lib/format';
+import { resolveAssetUrl } from '../lib/db';
 import { ApiKeyGuideModal } from './ApiKeyGuideModal';
 import { HelpIconButton } from './HelpGuideModal';
 
@@ -135,6 +136,7 @@ export function SettingsTab({
     status: 'idle',
   });
   const [guideOpen, setGuideOpen] = useState(false);
+  const [freeInfoOpen, setFreeInfoOpen] = useState(false);
   const [visualGuideOpen, setVisualGuideOpen] = useState(false);
 
   const loadedChunks = metadata.chunks.filter((c) => c.loaded);
@@ -390,62 +392,7 @@ export function SettingsTab({
           open={geminiOpen}
           onToggle={() => setGeminiOpen((prev) => !prev)}
         >
-          {/* 安心ガイド：無料枠で勝手に課金されない3つの根拠 ＋ Google公式ドキュメントリンク */}
-          <div className="mb-3.5 rounded-2xl border border-emerald-200/90 bg-emerald-50/60 p-3 dark:border-emerald-500/30 dark:bg-emerald-950/25">
-            <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-900 dark:text-emerald-200">
-                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span>無料枠で安心・勝手に課金されません</span>
-              </div>
-              <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[9px] font-bold text-white dark:bg-emerald-500 dark:text-slate-950">
-                クレカ不要・自動課金ゼロ
-              </span>
-            </div>
-
-            <ol className="mt-2 space-y-2 text-[11px] leading-relaxed text-slate-700 dark:text-slate-300">
-              {FREE_TIER_ASSURANCE_POINTS.map((pt) => (
-                <li
-                  key={pt.num}
-                  className="flex items-start gap-2 rounded-xl bg-white/85 p-2 ring-1 ring-emerald-200/60 dark:bg-slate-950/60 dark:ring-emerald-500/20"
-                >
-                  <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-[10px] font-extrabold text-white dark:bg-emerald-500 dark:text-slate-950">
-                    {pt.num}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="font-bold text-slate-900 dark:text-slate-100">
-                      {pt.title}
-                    </div>
-                    <p className="mt-0.5 text-[10.5px] leading-relaxed text-slate-600 dark:text-slate-300">
-                      {pt.body}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-
-            {/* Google 公式ドキュメント根拠リンク */}
-            <div className="mt-2.5 border-t border-emerald-200/80 pt-2.5 dark:border-emerald-500/25">
-              <div className="mb-1.5 text-[10px] font-bold text-emerald-900/90 dark:text-emerald-300">
-                Google 公式ドキュメントで根拠を確認する
-              </div>
-              <div className="space-y-1.5">
-                {GEMINI_OFFICIAL_LINKS.map((link) => (
-                  <a
-                    key={link.url}
-                    href={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center justify-between gap-2 rounded-lg border border-sky-200/90 bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-sky-800 transition hover:border-sky-300 hover:bg-sky-50/70 active:scale-[0.99] dark:border-sky-500/30 dark:bg-slate-950/75 dark:text-sky-300 dark:hover:bg-sky-500/10"
-                  >
-                    <span className="min-w-0 truncate">{link.label}</span>
-                    <ExternalLink className="h-3 w-3 shrink-0" />
-                  </a>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* APIキー設定領域: 保存済み時は自動折りたたみ＆平文表示なし */}
+          {/* APIキー設定領域: 保存済み時は安心ガイド含めすべて自動折りたたみ＆平文表示なし */}
           {hasSavedKey ? (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 dark:border-emerald-500/35 dark:bg-emerald-500/10">
@@ -511,19 +458,17 @@ export function SettingsTab({
                     onToggle={() => setGuideOpen((prev) => !prev)}
                     onOpenVisualGuide={() => setVisualGuideOpen(true)}
                   />
+
+                  <FreeTierAssuranceAccordion
+                    open={freeInfoOpen}
+                    onToggle={() => setFreeInfoOpen((prev) => !prev)}
+                  />
                 </div>
               )}
             </div>
           ) : (
-            <div className="space-y-3">
-              <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                キーはこの端末のブラウザ内（
-                <code className="rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                  localStorage
-                </code>
-                ）のみに保存され、Google Gemini API へ直接通信します。
-              </p>
-
+            <div className="space-y-2.5">
+              {/* 1. 一番上：Gemini APIキー入力＆保存 */}
               <div className="space-y-2">
                 <label
                   htmlFor="gemini-api-key-input"
@@ -554,12 +499,27 @@ export function SettingsTab({
                   <Save className="h-3.5 w-3.5" />
                   <span>APIキーを保存する</span>
                 </button>
+
+                <p className="text-[10.5px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  キーはこの端末のブラウザ内（
+                  <code className="rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                    localStorage
+                  </code>
+                  ）のみに保存され、Google Gemini API へ直接通信します。
+                </p>
               </div>
 
+              {/* 2. APIキーの取得方法（折りたたみ） */}
               <ApiKeyGuideAccordion
                 open={guideOpen}
                 onToggle={() => setGuideOpen((prev) => !prev)}
                 onOpenVisualGuide={() => setVisualGuideOpen(true)}
+              />
+
+              {/* 3. 無料枠で安心・勝手に課金されない根拠（折りたたみ） */}
+              <FreeTierAssuranceAccordion
+                open={freeInfoOpen}
+                onToggle={() => setFreeInfoOpen((prev) => !prev)}
               />
             </div>
           )}
@@ -1127,6 +1087,103 @@ function CollapsibleCard({
   );
 }
 
+function FreeTierAssuranceAccordion({
+  open,
+  onToggle,
+}: {
+  open: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-emerald-200/90 bg-emerald-50/60 dark:border-emerald-500/30 dark:bg-emerald-950/25">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-emerald-100/50 dark:hover:bg-emerald-500/10"
+      >
+        <div className="flex min-w-0 items-center gap-1.5">
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <span className="truncate text-xs font-bold text-emerald-900 dark:text-emerald-200">
+            無料枠で安心・勝手に課金されません
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 text-[9px] font-bold text-white dark:bg-emerald-500 dark:text-slate-950">
+            クレカ不要
+          </span>
+          {open ? (
+            <ChevronUp className="h-4 w-4 text-emerald-700 dark:text-emerald-300" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-emerald-700 dark:text-emerald-300" />
+          )}
+        </div>
+      </button>
+
+      {open && (
+        <div className="border-t border-emerald-200/80 p-3 dark:border-emerald-500/25">
+          <ol className="space-y-2 text-[11px] leading-relaxed text-slate-700 dark:text-slate-300">
+            {FREE_TIER_ASSURANCE_POINTS.map((pt) => (
+              <li
+                key={pt.num}
+                className="flex items-start gap-2 rounded-xl bg-white/85 p-2 ring-1 ring-emerald-200/60 dark:bg-slate-950/60 dark:ring-emerald-500/20"
+              >
+                <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-[10px] font-extrabold text-white dark:bg-emerald-500 dark:text-slate-950">
+                  {pt.num}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-slate-900 dark:text-slate-100">
+                    {pt.title}
+                  </div>
+                  <p className="mt-0.5 text-[10.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+                    {pt.body}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ol>
+
+          {/* 実際の無料枠表示スクリーンショット（機密マスク＋緑枠ハイライト済み） */}
+          <figure className="mt-2.5 overflow-hidden rounded-xl border border-emerald-200/90 bg-slate-950 dark:border-emerald-500/30">
+            <img
+              src={resolveAssetUrl('images/api-guide/step11.webp')}
+              alt="Google AI Studio の APIキー一覧画面（請求階層が「無料枠」となっている確認例）"
+              loading="lazy"
+              className="w-full object-contain"
+            />
+            <figcaption className="border-t border-slate-800 bg-slate-900/95 px-2.5 py-1.5 text-[10px] leading-snug text-slate-200">
+              実際の画面例：緑枠のように請求階層が{' '}
+              <strong className="text-emerald-300">「無料枠」</strong>
+              （お支払い情報を設定）になっていれば完全無料のまま利用できます。
+            </figcaption>
+          </figure>
+
+          {/* Google 公式ドキュメント根拠リンク */}
+          <div className="mt-2.5 border-t border-emerald-200/80 pt-2.5 dark:border-emerald-500/25">
+            <div className="mb-1.5 text-[10px] font-bold text-emerald-900/90 dark:text-emerald-300">
+              Google 公式ドキュメントで根拠を確認する
+            </div>
+            <div className="space-y-1.5">
+              {GEMINI_OFFICIAL_LINKS.map((link) => (
+                <a
+                  key={link.url}
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-sky-200/90 bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-sky-800 transition hover:border-sky-300 hover:bg-sky-50/70 active:scale-[0.99] dark:border-sky-500/30 dark:bg-slate-950/75 dark:text-sky-300 dark:hover:bg-sky-500/10"
+                >
+                  <span className="min-w-0 truncate">{link.label}</span>
+                  <ExternalLink className="h-3 w-3 shrink-0" />
+                </a>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ApiKeyGuideAccordion({
   open,
   onToggle,
@@ -1214,7 +1271,7 @@ function ApiKeyGuideAccordion({
               className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 active:scale-[0.99] dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200 dark:hover:bg-emerald-500/20"
             >
               <BookOpen className="h-3.5 w-3.5 shrink-0" />
-              <span>画像付きステップガイドを見る（全10画面）</span>
+              <span>画像付きステップガイドを見る（全11画面）</span>
             </button>
 
             <a
