@@ -18,6 +18,14 @@ import {
   MAX_COMPARE_ITEMS,
   saveCompareIds,
 } from './lib/storage';
+import {
+  applyTheme,
+  loadThemePreference,
+  saveThemePreference,
+  subscribeSystemTheme,
+  type ResolvedTheme,
+  type ThemePreference,
+} from './lib/theme';
 import { AnalyzeTab } from './components/AnalyzeTab';
 import { CompareTab } from './components/CompareTab';
 import { SettingsTab } from './components/SettingsTab';
@@ -26,6 +34,9 @@ import { BottomNav } from './components/BottomNav';
 const EMPTY_STATS: AggregateStats = {
   total: 0,
   wins: 0,
+  seconds: 0,
+  thirds: 0,
+  others: 0,
   places2: 0,
   shows3: 0,
   winRate: 0,
@@ -43,12 +54,30 @@ export function App() {
   const [togglingChunkId, setTogglingChunkId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
+    loadThemePreference(),
+  );
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
+    applyTheme(loadThemePreference()),
+  );
+
   const [activeTab, setActiveTab] = useState<ActiveTab>('analyze');
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTER_STATE);
   const [rows, setRows] = useState<RaceResult[]>([]);
   const [stats, setStats] = useState<AggregateStats>(EMPTY_STATS);
   const [compareIds, setCompareIds] = useState<number[]>(() => loadCompareIds());
   const [toast, setToast] = useState<string | null>(null);
+
+  // カラーテーマ適用 + OS設定追従（system選択時）
+  useEffect(() => {
+    saveThemePreference(themePreference);
+    setResolvedTheme(applyTheme(themePreference));
+
+    if (themePreference !== 'system') return;
+    return subscribeSystemTheme(() => {
+      setResolvedTheme(applyTheme('system'));
+    });
+  }, [themePreference]);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -198,6 +227,14 @@ export function App() {
     setFilters((prev) => ({ ...DEFAULT_FILTER_STATE, sortBy: prev.sortBy }));
   }, []);
 
+  const handleQuickSearch = useCallback(
+    (keyword: string) => {
+      setFilters((prev) => ({ ...prev, query: keyword }));
+      showToast(`「${keyword}」で絞り込みました`);
+    },
+    [showToast],
+  );
+
   const handleToggleChunk = useCallback(
     async (chunkId: string, enabled: boolean) => {
       const engine = engineRef.current;
@@ -229,35 +266,51 @@ export function App() {
     await initDatabase({ isReload: true, bypassCache: true });
   }, [initDatabase]);
 
+  const handleChangeTheme = useCallback(
+    (pref: ThemePreference) => {
+      setThemePreference(pref);
+      const label =
+        pref === 'system'
+          ? '端末設定に合わせる'
+          : pref === 'light'
+            ? 'ライトモード'
+            : 'ダークモード';
+      showToast(`表示テーマを「${label}」に変更しました`);
+    },
+    [showToast],
+  );
+
   return (
-    <div className="min-h-dvh bg-slate-950 text-slate-100">
+    <div className="min-h-dvh bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {/* スマホ幅（〜440px）中央寄せシェル */}
-      <div className="relative mx-auto min-h-dvh w-full max-w-[440px] border-x border-slate-800/70 bg-slate-950 shadow-2xl shadow-black/60">
+      <div className="relative mx-auto min-h-dvh w-full max-w-[440px] border-x border-slate-200 bg-slate-50 shadow-xl shadow-slate-300/50 dark:border-slate-800/70 dark:bg-slate-950 dark:shadow-2xl dark:shadow-black/60">
         {loading ? (
           <div className="flex min-h-dvh flex-col items-center justify-center px-6 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-400 dark:ring-emerald-500/30">
               <DbIcon className="h-7 w-7 animate-pulse" />
             </div>
-            <h1 className="mt-4 text-base font-bold text-slate-100">
+            <h1 className="mt-4 text-base font-bold text-slate-900 dark:text-slate-100">
               Keiba Lab
             </h1>
-            <p className="mt-1 text-xs text-slate-400">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               マニフェスト・SQLite データベースを展開しています...
             </p>
           </div>
         ) : error || !metadata ? (
           <div className="flex min-h-dvh flex-col items-center justify-center px-6 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/15 text-rose-400 ring-1 ring-rose-500/30">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-50 text-rose-600 ring-1 ring-rose-200 dark:bg-rose-500/15 dark:text-rose-400 dark:ring-rose-500/30">
               <AlertCircle className="h-7 w-7" />
             </div>
-            <h1 className="mt-4 text-base font-bold text-slate-100">
+            <h1 className="mt-4 text-base font-bold text-slate-900 dark:text-slate-100">
               データベースを読み込めませんでした
             </h1>
-            <p className="mt-2 break-all text-xs text-slate-400">{error}</p>
+            <p className="mt-2 break-all text-xs text-slate-500 dark:text-slate-400">
+              {error}
+            </p>
             <button
               type="button"
               onClick={() => void initDatabase({ isReload: false })}
-              className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/20 px-4 py-2.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/40"
+              className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:ring-emerald-500/40"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               <span>再試行</span>
@@ -280,6 +333,7 @@ export function App() {
                   onChangeFilters={setFilters}
                   onResetFilters={handleResetFilters}
                   onToggleCompare={handleToggleCompare}
+                  onQuickSearch={handleQuickSearch}
                 />
               )}
 
@@ -295,8 +349,11 @@ export function App() {
               {activeTab === 'settings' && (
                 <SettingsTab
                   metadata={metadata}
+                  themePreference={themePreference}
+                  resolvedTheme={resolvedTheme}
                   reloading={reloading}
                   togglingChunkId={togglingChunkId}
+                  onChangeTheme={handleChangeTheme}
                   onReloadDb={() =>
                     void initDatabase({ isReload: true, bypassCache: false })
                   }
@@ -321,7 +378,7 @@ export function App() {
           <div
             role="status"
             aria-live="polite"
-            className="pointer-events-none fixed bottom-20 left-1/2 z-50 w-max max-w-[90vw] -translate-x-1/2 rounded-full border border-emerald-500/40 bg-slate-900/95 px-4 py-2 text-xs font-semibold text-emerald-200 shadow-lg shadow-black/50 backdrop-blur"
+            className="pointer-events-none fixed bottom-20 left-1/2 z-50 w-max max-w-[90vw] -translate-x-1/2 rounded-full border border-emerald-400/50 bg-slate-900/95 px-4 py-2 text-xs font-semibold text-emerald-200 shadow-lg shadow-black/30 backdrop-blur"
           >
             {toast}
           </div>

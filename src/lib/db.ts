@@ -322,6 +322,9 @@ export class KeibaDatabaseEngine {
       SELECT
         COUNT(*) AS total,
         SUM(CASE WHEN r.finish_order = 1 THEN 1 ELSE 0 END) AS wins,
+        SUM(CASE WHEN r.finish_order = 2 THEN 1 ELSE 0 END) AS seconds,
+        SUM(CASE WHEN r.finish_order = 3 THEN 1 ELSE 0 END) AS thirds,
+        SUM(CASE WHEN r.finish_order >= 4 THEN 1 ELSE 0 END) AS others,
         SUM(CASE WHEN r.finish_order <= 2 THEN 1 ELSE 0 END) AS places2,
         SUM(CASE WHEN r.finish_order <= 3 THEN 1 ELSE 0 END) AS shows3,
         SUM(CASE WHEN r.finish_order = 1 THEN COALESCE(r.odds, 0) ELSE 0 END) AS win_odds_sum
@@ -337,6 +340,9 @@ export class KeibaDatabaseEngine {
         const obj = stmt.getAsObject();
         const total = Number(obj.total ?? 0);
         const wins = Number(obj.wins ?? 0);
+        const seconds = Number(obj.seconds ?? 0);
+        const thirds = Number(obj.thirds ?? 0);
+        const others = Number(obj.others ?? 0);
         const places2 = Number(obj.places2 ?? 0);
         const shows3 = Number(obj.shows3 ?? 0);
         const winOddsSum = Number(obj.win_odds_sum ?? 0);
@@ -345,6 +351,9 @@ export class KeibaDatabaseEngine {
           return {
             total,
             wins,
+            seconds,
+            thirds,
+            others,
             places2,
             shows3,
             winRate: (wins / total) * 100,
@@ -361,6 +370,9 @@ export class KeibaDatabaseEngine {
     return {
       total: 0,
       wins: 0,
+      seconds: 0,
+      thirds: 0,
+      others: 0,
       places2: 0,
       shows3: 0,
       winRate: 0,
@@ -568,9 +580,27 @@ function buildWhereClause(
   } else if (filters.year.type === 'recent5' && maxYear > 0) {
     conditions.push('r.race_year >= ?');
     params.push(maxYear - 4);
-  } else if (filters.year.type === 'year') {
-    conditions.push('r.race_year = ?');
-    params.push(filters.year.year);
+  } else if (filters.year.type === 'recent10' && maxYear > 0) {
+    conditions.push('r.race_year >= ?');
+    params.push(maxYear - 9);
+  } else if (filters.year.type === 'range') {
+    const { from, to } = filters.year;
+    if (from !== null && to !== null) {
+      const low = Math.min(from, to);
+      const high = Math.max(from, to);
+      conditions.push('r.race_year BETWEEN ? AND ?');
+      params.push(low, high);
+    } else if (from !== null) {
+      conditions.push('r.race_year >= ?');
+      params.push(from);
+    } else if (to !== null) {
+      conditions.push('r.race_year <= ?');
+      params.push(to);
+    }
+  } else if (filters.year.type === 'years' && filters.year.years.length > 0) {
+    const placeholders = filters.year.years.map(() => '?').join(', ');
+    conditions.push(`r.race_year IN (${placeholders})`);
+    params.push(...filters.year.years);
   }
 
   if (filters.frameBand === 'inner') {

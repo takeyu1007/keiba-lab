@@ -15,7 +15,7 @@ export function BottomNav({
   return (
     <nav
       aria-label="メインナビゲーション"
-      className="fixed right-0 bottom-0 left-0 z-40 mx-auto max-w-[440px] border-t border-slate-800/90 bg-slate-950/95 backdrop-blur-md safe-bottom"
+      className="fixed right-0 bottom-0 left-0 z-40 mx-auto max-w-[440px] border-t border-slate-200 bg-white/95 backdrop-blur-md safe-bottom dark:border-slate-800/90 dark:bg-slate-950/95"
     >
       <div className="grid grid-cols-3">
         <NavButton
@@ -63,16 +63,18 @@ function NavButton({
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
       className={`relative flex min-h-[58px] flex-col items-center justify-center gap-1 px-2 py-2 transition ${
-        active ? 'text-emerald-400' : 'text-slate-400 hover:text-slate-200'
+        active
+          ? 'text-emerald-700 dark:text-emerald-400'
+          : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
       }`}
     >
       {active && (
-        <span className="absolute top-0 left-1/2 h-0.5 w-10 -translate-x-1/2 rounded-full bg-emerald-400" />
+        <span className="absolute top-0 left-1/2 h-0.5 w-10 -translate-x-1/2 rounded-full bg-emerald-600 dark:bg-emerald-400" />
       )}
       <span className="relative">
         {icon}
         {badge !== undefined && (
-          <span className="absolute -top-1.5 -right-2.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-500 px-1 text-[10px] font-extrabold text-slate-950 tabular-nums">
+          <span className="absolute -top-1.5 -right-2.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-emerald-600 px-1 text-[10px] font-extrabold text-white tabular-nums dark:bg-emerald-500 dark:text-slate-950">
             {badge}
           </span>
         )}

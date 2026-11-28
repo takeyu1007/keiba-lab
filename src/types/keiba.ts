@@ -37,7 +37,9 @@ export type YearFilter =
   | { type: 'all' }
   | { type: 'recent3' }
   | { type: 'recent5' }
-  | { type: 'year'; year: number };
+  | { type: 'recent10' }
+  | { type: 'range'; from: number | null; to: number | null }
+  | { type: 'years'; years: number[] };
 
 export type FrameBand = 'inner' | 'middle' | 'outer';
 export type TrackFilter = 'good' | 'soft';
@@ -57,6 +59,9 @@ export interface FilterState {
 export interface AggregateStats {
   total: number;
   wins: number;
+  seconds: number;
+  thirds: number;
+  others: number;
   places2: number;
   shows3: number;
   winRate: number;

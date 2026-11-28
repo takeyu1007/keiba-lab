@@ -1,12 +1,19 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronUp, Search, SlidersHorizontal, X } from 'lucide-react';
+import {
+  CalendarRange,
+  ChevronDown,
+  ChevronUp,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import type {
   FilterState,
   FrameBand,
   PopularityBand,
   RunningStyle,
   TrackFilter,
-  YearFilter,
 } from '../types/keiba';
 
 interface FilterPanelProps {
@@ -14,6 +21,7 @@ interface FilterPanelProps {
   availableYears: number[];
   activeFilterCount: number;
   onChange: (next: FilterState) => void;
+  onReset: () => void;
 }
 
 const FRAME_OPTIONS: { value: FrameBand; label: string }[] = [
@@ -40,63 +48,133 @@ export function FilterPanel({
   availableYears,
   activeFilterCount,
   onChange,
+  onReset,
 }: FilterPanelProps) {
   const [expanded, setExpanded] = useState(true);
+  const [yearDetailOpen, setYearDetailOpen] = useState(false);
 
-  const isYearSelected = (target: YearFilter): boolean => {
-    if (filters.year.type !== target.type) return false;
-    if (filters.year.type === 'year' && target.type === 'year') {
-      return filters.year.year === target.year;
+  const selectedYears =
+    filters.year.type === 'years' ? filters.year.years : [];
+  const rangeFrom =
+    filters.year.type === 'range' ? filters.year.from : null;
+  const rangeTo =
+    filters.year.type === 'range' ? filters.year.to : null;
+
+  const isCustomYearActive =
+    filters.year.type === 'range' || filters.year.type === 'years';
+
+  const customYearSummary = (() => {
+    if (filters.year.type === 'years' && filters.year.years.length > 0) {
+      return `${filters.year.years.length}年`;
     }
-    return true;
-  };
+    if (filters.year.type === 'range') {
+      const f = filters.year.from;
+      const t = filters.year.to;
+      if (f !== null && t !== null) {
+        return `${Math.min(f, t)}〜${Math.max(f, t)}`;
+      }
+      if (f !== null) return `${f}〜`;
+      if (t !== null) return `〜${t}`;
+    }
+    return null;
+  })();
 
-  const toggleYear = (target: YearFilter) => {
-    if (isYearSelected(target) && target.type !== 'all') {
+  const togglePresetYear = (
+    preset: 'all' | 'recent3' | 'recent5' | 'recent10',
+  ) => {
+    if (preset === 'all') {
+      onChange({ ...filters, year: { type: 'all' } });
+      return;
+    }
+    if (filters.year.type === preset) {
       onChange({ ...filters, year: { type: 'all' } });
     } else {
-      onChange({ ...filters, year: target });
+      onChange({ ...filters, year: { type: preset } });
     }
   };
 
+  const handleRangeChange = (nextFrom: number | null, nextTo: number | null) => {
+    if (nextFrom === null && nextTo === null) {
+      onChange({ ...filters, year: { type: 'all' } });
+    } else {
+      onChange({ ...filters, year: { type: 'range', from: nextFrom, to: nextTo } });
+    }
+  };
+
+  const toggleSingleYear = (yr: number) => {
+    const current = filters.year.type === 'years' ? filters.year.years : [];
+    const next = current.includes(yr)
+      ? current.filter((y) => y !== yr)
+      : [...current, yr].sort((a, b) => b - a);
+
+    onChange({
+      ...filters,
+      year:
+        next.length === 0 ? { type: 'all' } : { type: 'years', years: next },
+    });
+  };
+
+  const hasAnyFilter = activeFilterCount > 0;
+
   return (
-    <section className="border-b border-slate-800/80 bg-slate-900/50 px-3 py-2.5">
-      {/* インクリメンタルサーチ（16pxでiOS Safariズーム防止） */}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+    <section className="border-b border-slate-200 bg-white px-3 py-2.5 dark:border-slate-800/80 dark:bg-slate-900/50">
+      {/* 検索バー + リセット + 条件開閉 */}
+      <div className="flex items-center gap-1.5">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             type="search"
             value={filters.query}
             onChange={(e) => onChange({ ...filters, query: e.target.value })}
-            placeholder="馬名・騎手で検索（例: ルメール）"
+            placeholder="馬名・騎手で検索"
             aria-label="馬名・騎手名で検索"
-            className="h-11 w-full rounded-xl border border-slate-700/80 bg-slate-950/90 pr-9 pl-9 text-base text-slate-100 placeholder:text-sm placeholder:text-slate-500 focus:border-emerald-500/70 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+            className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-8 pl-8 text-base text-slate-900 placeholder:text-sm placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-950/90 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-950"
           />
           {filters.query.length > 0 && (
             <button
               type="button"
               onClick={() => onChange({ ...filters, query: '' })}
               aria-label="検索語をクリア"
-              className="absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+              className="absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
             >
               <X className="h-4 w-4" />
             </button>
           )}
         </div>
 
+        {/* 検索テキスト・全フィルタ一括リセットボタン */}
+        <button
+          type="button"
+          onClick={onReset}
+          disabled={!hasAnyFilter}
+          aria-label="検索と条件をすべてリセット"
+          className={`flex h-11 shrink-0 items-center gap-1 rounded-xl border px-2 text-xs font-semibold transition ${
+            hasAnyFilter
+              ? 'border-rose-300 bg-rose-50 text-rose-700 active:scale-95 dark:border-rose-500/50 dark:bg-rose-500/15 dark:text-rose-200'
+              : 'cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-600'
+          }`}
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          <span>リセット</span>
+        </button>
+
         <button
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
           aria-expanded={expanded}
-          className={`flex h-11 shrink-0 items-center gap-1 rounded-xl border px-3 text-xs font-semibold transition active:scale-95 ${
-            activeFilterCount > 0
-              ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
-              : 'border-slate-700/80 bg-slate-900 text-slate-300'
+          className={`flex h-11 shrink-0 items-center gap-1 rounded-xl border px-2 text-xs font-semibold transition active:scale-95 ${
+            hasAnyFilter
+              ? 'border-emerald-400 bg-emerald-50 text-emerald-800 shadow-2xs dark:border-emerald-400/60 dark:bg-emerald-500/20 dark:text-emerald-200 dark:shadow-emerald-500/20'
+              : 'border-slate-300 bg-slate-50 text-slate-700 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-300'
           }`}
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />
           <span>条件</span>
+          {hasAnyFilter && (
+            <span className="rounded-full bg-emerald-600/15 px-1.5 py-0.5 text-[10px] font-bold leading-none text-emerald-800 tabular-nums dark:bg-emerald-400/25 dark:text-emerald-100">
+              ({activeFilterCount})
+            </span>
+          )}
           {expanded ? (
             <ChevronUp className="h-3.5 w-3.5" />
           ) : (
@@ -108,36 +186,175 @@ export function FilterPanel({
       {/* クイックフィルタチップ群（AND条件） */}
       {expanded && (
         <div className="mt-2.5 space-y-2">
-          {/* 開催年 */}
-          <ChipRow label="開催年">
-            <FilterChip
-              active={isYearSelected({ type: 'all' })}
-              onClick={() => toggleYear({ type: 'all' })}
-            >
-              全期間
-            </FilterChip>
-            <FilterChip
-              active={isYearSelected({ type: 'recent3' })}
-              onClick={() => toggleYear({ type: 'recent3' })}
-            >
-              直近3年
-            </FilterChip>
-            <FilterChip
-              active={isYearSelected({ type: 'recent5' })}
-              onClick={() => toggleYear({ type: 'recent5' })}
-            >
-              直近5年
-            </FilterChip>
-            {availableYears.map((yr) => (
-              <FilterChip
-                key={yr}
-                active={isYearSelected({ type: 'year', year: yr })}
-                onClick={() => toggleYear({ type: 'year', year: yr })}
-              >
-                {yr}
-              </FilterChip>
-            ))}
-          </ChipRow>
+          {/* 開催年: 常時表示はクイックボタン1行 + 「年度を詳しく指定」トグル */}
+          <div className="space-y-1.5">
+            <div className="flex items-start gap-2">
+              <span className="w-11 shrink-0 pt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                開催年
+              </span>
+              <div className="flex flex-1 flex-wrap items-center gap-1">
+                <FilterChip
+                  compact
+                  active={filters.year.type === 'all'}
+                  onClick={() => togglePresetYear('all')}
+                >
+                  全期間
+                </FilterChip>
+                <FilterChip
+                  compact
+                  active={filters.year.type === 'recent3'}
+                  onClick={() => togglePresetYear('recent3')}
+                >
+                  直近3年
+                </FilterChip>
+                <FilterChip
+                  compact
+                  active={filters.year.type === 'recent5'}
+                  onClick={() => togglePresetYear('recent5')}
+                >
+                  直近5年
+                </FilterChip>
+                <FilterChip
+                  compact
+                  active={filters.year.type === 'recent10'}
+                  onClick={() => togglePresetYear('recent10')}
+                >
+                  直近10年
+                </FilterChip>
+                <button
+                  type="button"
+                  onClick={() => setYearDetailOpen((prev) => !prev)}
+                  aria-expanded={yearDetailOpen}
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-semibold transition active:scale-95 ${
+                    isCustomYearActive
+                      ? 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:border-emerald-400/70 dark:bg-emerald-500/20 dark:text-emerald-200'
+                      : 'border-slate-300 bg-slate-50 text-slate-600 hover:border-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                  }`}
+                >
+                  <CalendarRange className="h-3 w-3" />
+                  <span>
+                    {customYearSummary
+                      ? `詳細: ${customYearSummary}`
+                      : '年度を詳しく指定'}
+                  </span>
+                  {yearDetailOpen ? (
+                    <ChevronUp className="h-3 w-3" />
+                  ) : (
+                    <ChevronDown className="h-3 w-3" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {/* 年度詳細ドロワー: 開始年〜終了年セレクト + 個別年チェックボックス一覧 */}
+            {yearDetailOpen && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/90 p-2.5 space-y-2.5 dark:border-slate-800 dark:bg-slate-950/70">
+                {/* 範囲指定セレクトボックス */}
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      期間で絞り込み（開始年〜終了年）
+                    </span>
+                    {filters.year.type === 'range' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChange({ ...filters, year: { type: 'all' } })
+                        }
+                        className="text-[10px] font-semibold text-rose-600 hover:underline dark:text-rose-400"
+                      >
+                        解除
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
+                    <select
+                      aria-label="開始年"
+                      value={rangeFrom ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value
+                          ? Number(e.target.value)
+                          : null;
+                        handleRangeChange(val, rangeTo);
+                      }}
+                      className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800 tabular-nums focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <option value="">開始年（指定なし）</option>
+                      {availableYears.map((yr) => (
+                        <option key={yr} value={yr}>
+                          {yr}年〜
+                        </option>
+                      ))}
+                    </select>
+
+                    <span className="text-xs font-bold text-slate-400">〜</span>
+
+                    <select
+                      aria-label="終了年"
+                      value={rangeTo ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value
+                          ? Number(e.target.value)
+                          : null;
+                        handleRangeChange(rangeFrom, val);
+                      }}
+                      className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-slate-800 tabular-nums focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    >
+                      <option value="">終了年（指定なし）</option>
+                      {availableYears.map((yr) => (
+                        <option key={yr} value={yr}>
+                          〜{yr}年
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* 個別年の複数選択チェックボックス一覧 */}
+                <div className="border-t border-slate-200 pt-2 dark:border-slate-800">
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                      個別年で選択（複数チェック可）
+                    </span>
+                    {selectedYears.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChange({ ...filters, year: { type: 'all' } })
+                        }
+                        className="text-[10px] font-semibold text-rose-600 hover:underline dark:text-rose-400"
+                      >
+                        選択解除 ({selectedYears.length})
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid max-h-36 grid-cols-4 gap-1.5 overflow-y-auto pr-0.5">
+                    {availableYears.map((yr) => {
+                      const checked = selectedYears.includes(yr);
+                      return (
+                        <label
+                          key={yr}
+                          className={`flex cursor-pointer items-center justify-center gap-1 rounded-lg border px-1.5 py-1.5 text-[11px] font-semibold transition select-none tabular-nums ${
+                            checked
+                              ? 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:border-emerald-400/70 dark:bg-emerald-500/20 dark:text-emerald-200'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleSingleYear(yr)}
+                            className="h-3.5 w-3.5 rounded border-slate-400 accent-emerald-600 dark:border-slate-600 dark:accent-emerald-500"
+                          />
+                          <span>{yr}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* 枠順帯 */}
           <ChipRow label="枠順帯">
@@ -228,10 +445,10 @@ function ChipRow({
 }) {
   return (
     <div className="flex items-center gap-2">
-      <span className="w-11 shrink-0 text-[11px] font-semibold text-slate-400">
+      <span className="w-11 shrink-0 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
         {label}
       </span>
-      <div className="no-scrollbar flex flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
+      <div className="flex flex-1 flex-wrap items-center gap-1.5">
         {children}
       </div>
     </div>
@@ -240,10 +457,12 @@ function ChipRow({
 
 function FilterChip({
   active,
+  compact = false,
   onClick,
   children,
 }: {
   active: boolean;
+  compact?: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
@@ -252,10 +471,12 @@ function FilterChip({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium transition active:scale-95 tabular-nums ${
+      className={`shrink-0 rounded-full border font-medium transition active:scale-95 tabular-nums ${
+        compact ? 'px-2 py-1 text-[11px]' : 'px-2.5 py-1 text-xs'
+      } ${
         active
-          ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200 shadow-xs shadow-emerald-500/20'
-          : 'border-slate-700/80 bg-slate-900/90 text-slate-300 hover:border-slate-600'
+          ? 'border-emerald-500 bg-emerald-50 text-emerald-800 shadow-2xs dark:border-emerald-400/70 dark:bg-emerald-500/20 dark:text-emerald-200 dark:shadow-emerald-500/20'
+          : 'border-slate-300 bg-slate-50 text-slate-700 hover:border-slate-400 dark:border-slate-700/80 dark:bg-slate-900/90 dark:text-slate-300 dark:hover:border-slate-600'
       }`}
     >
       {children}

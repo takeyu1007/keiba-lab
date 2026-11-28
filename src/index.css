@@ -1,14 +1,9 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
-  :root {
-    color-scheme: dark;
-  }
-
   html,
   body {
-    background-color: #020617;
-    color: #f1f5f9;
     font-family:
       -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN",
       "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;

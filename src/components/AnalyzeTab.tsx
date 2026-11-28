@@ -24,6 +24,7 @@ interface AnalyzeTabProps {
   onChangeFilters: (next: FilterState) => void;
   onResetFilters: () => void;
   onToggleCompare: (id: number) => void;
+  onQuickSearch: (keyword: string) => void;
 }
 
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
@@ -46,6 +47,7 @@ export function AnalyzeTab({
   onChangeFilters,
   onResetFilters,
   onToggleCompare,
+  onQuickSearch,
 }: AnalyzeTabProps) {
   const compareSet = new Set(compareIds);
   const isTrayFull = compareIds.length >= MAX_COMPARE_ITEMS;
@@ -65,17 +67,20 @@ export function AnalyzeTab({
         availableYears={availableYears}
         activeFilterCount={activeFilterCount}
         onChange={onChangeFilters}
+        onReset={onResetFilters}
       />
 
       {/* 並び替え・件数ヘッダー */}
       <div className="flex items-center justify-between gap-2 px-3 py-2">
-        <span className="text-xs font-medium text-slate-400 tabular-nums">
+        <span className="text-xs font-medium text-slate-500 tabular-nums dark:text-slate-400">
           表示:{' '}
-          <strong className="text-slate-100">{results.length}</strong> /{' '}
-          {stats.total}件
+          <strong className="text-slate-900 dark:text-slate-100">
+            {results.length}
+          </strong>{' '}
+          / {stats.total}件
         </span>
 
-        <label className="inline-flex items-center gap-1.5 text-xs text-slate-400">
+        <label className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
           <ArrowUpDown className="h-3.5 w-3.5" />
           <select
             value={filters.sortBy}
@@ -86,7 +91,7 @@ export function AnalyzeTab({
               })
             }
             aria-label="並び替え"
-            className="rounded-lg border border-slate-700/80 bg-slate-900 px-2 py-1 text-xs font-medium text-slate-200 focus:border-emerald-500/60 focus:outline-none"
+            className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-800 focus:border-emerald-500 focus:outline-none dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200"
           >
             {SORT_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -100,17 +105,17 @@ export function AnalyzeTab({
       {/* レース結果カードリスト（LIMIT 50 ページング描画） */}
       <div className="space-y-2.5 px-3">
         {results.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 px-4 py-10 text-center">
-            <p className="text-sm font-semibold text-slate-200">
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-10 text-center dark:border-slate-800 dark:bg-slate-900/40">
+            <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
               条件に一致する出走データがありません
             </p>
-            <p className="mt-1 text-xs text-slate-400">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
               検索キーワードやチップの条件を緩めて再確認してください。
             </p>
             <button
               type="button"
               onClick={onResetFilters}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/20 px-4 py-2 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/40 transition active:scale-95"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-300 transition active:scale-95 dark:bg-emerald-500/20 dark:text-emerald-300 dark:ring-emerald-500/40"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>すべての条件をリセット</span>
@@ -125,6 +130,7 @@ export function AnalyzeTab({
                 isPinned={compareSet.has(item.id)}
                 isTrayFull={isTrayFull}
                 onTogglePin={onToggleCompare}
+                onQuickSearch={onQuickSearch}
               />
             ))}
 
@@ -132,7 +138,7 @@ export function AnalyzeTab({
               <button
                 type="button"
                 onClick={onLoadMore}
-                className="flex h-12 w-full items-center justify-center gap-1.5 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 text-xs font-bold text-emerald-200 transition hover:bg-emerald-500/20 active:scale-[0.99] tabular-nums"
+                className="flex h-12 w-full items-center justify-center gap-1.5 rounded-2xl border border-emerald-300 bg-emerald-50 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 active:scale-[0.99] tabular-nums dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200 dark:hover:bg-emerald-500/20"
               >
                 <ChevronDown className="h-4 w-4" />
                 <span>
