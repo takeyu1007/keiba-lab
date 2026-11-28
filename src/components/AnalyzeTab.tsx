@@ -11,6 +11,7 @@ import type {
   FilterState,
   MacroTrendData,
   RaceResult,
+  SearchEntity,
   SortKey,
 } from '../types/keiba';
 import type { FeedbackCategory } from '../lib/feedback';
@@ -33,6 +34,8 @@ interface AnalyzeTabProps {
   availableYears: number[];
   availableGrades: number[];
   availablePlaces: number[];
+  jockeyEntities: SearchEntity[];
+  horseEntities: SearchEntity[];
   filters: FilterState;
   activeFilterCount: number;
   compareIds: number[];
@@ -55,7 +58,7 @@ interface AnalyzeTabProps {
   onOpenRacePicker: () => void;
   onClearRaceFilter: () => void;
   onToggleCompare: (id: number) => void;
-  onQuickSearch: (keyword: string) => void;
+  onQuickSearch: (type: 'horse' | 'jockey', name: string) => void;
   onOpenFeedback: (category?: FeedbackCategory) => void;
 }
 
@@ -79,6 +82,8 @@ export function AnalyzeTab({
   availableYears,
   availableGrades,
   availablePlaces,
+  jockeyEntities,
+  horseEntities,
   filters,
   activeFilterCount,
   compareIds,
@@ -127,6 +132,8 @@ export function AnalyzeTab({
         availableYears={availableYears}
         availableGrades={availableGrades}
         availablePlaces={availablePlaces}
+        jockeyEntities={jockeyEntities}
+        horseEntities={horseEntities}
         activeFilterCount={activeFilterCount}
         onChange={onChangeFilters}
         onReset={onResetFilters}

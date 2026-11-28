@@ -8,7 +8,12 @@ import type {
   MacroTrendData,
   RaceResult,
 } from './types/keiba';
-import { GRADE_LABELS, PLACE_LABELS, SURFACE_LABELS } from './lib/codes';
+import {
+  GRADE_LABELS,
+  PLACE_LABELS,
+  SURFACE_LABELS,
+  TRACK_CONDITION_LABELS,
+} from './lib/codes';
 import {
   clearSqliteCache,
   DEFAULT_FILTER_STATE,
@@ -78,6 +83,18 @@ const DISTANCE_BAND_LABELS: Record<string, string> = {
   long: '長距離(2201m〜)',
 };
 
+const FRAME_BAND_LABELS: Record<string, string> = {
+  inner: '内枠1〜3',
+  middle: '中枠4〜6',
+  outer: '外枠7〜8',
+};
+
+const POPULARITY_BAND_LABELS: Record<string, string> = {
+  fav: '1〜3人気',
+  mid: '4〜9人気',
+  long: '10人気〜',
+};
+
 export function App() {
   const engineRef = useRef<KeibaDatabaseEngine | null>(null);
   const [engineTick, setEngineTick] = useState(0);
@@ -114,7 +131,6 @@ export function App() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('analyze');
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTER_STATE);
-  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [rows, setRows] = useState<RaceResult[]>([]);
   const [stats, setStats] = useState<AggregateStats>(EMPTY_STATS);
   const [compareIds, setCompareIds] = useState<number[]>(() => loadCompareIds());
@@ -199,17 +215,16 @@ export function App() {
   }, [compareIds]);
 
   const activeFilterCount = useMemo(() => {
-    let count = 0;
-    if (filters.query.trim().length > 0) count += 1;
-    if (filters.grade !== null) count += 1;
-    if (filters.place !== null) count += 1;
-    if (filters.surface !== null) count += 1;
-    if (filters.distanceBand !== null) count += 1;
+    let count = filters.searchChips.length;
+    if (filters.grades.length > 0) count += 1;
+    if (filters.places.length > 0) count += 1;
+    if (filters.surfaces.length > 0) count += 1;
+    if (filters.distanceBands.length > 0) count += 1;
     if (filters.year.type !== 'all') count += 1;
-    if (filters.frameBand !== null) count += 1;
-    if (filters.runningStyle !== null) count += 1;
-    if (filters.track !== null) count += 1;
-    if (filters.popularityBand !== null) count += 1;
+    if (filters.frameBands.length > 0) count += 1;
+    if (filters.runningStyles.length > 0) count += 1;
+    if (filters.trackConditions.length > 0) count += 1;
+    if (filters.popularityBands.length > 0) count += 1;
     return count;
   }, [filters]);
 
@@ -235,27 +250,6 @@ export function App() {
     return () => window.removeEventListener('hashchange', syncFromHash);
   }, [metadata]);
 
-  // 検索テキスト入力のデバウンス（180ms）。空文字リセット時は即時反映
-  useEffect(() => {
-    const trimmed = filters.query.trim();
-    if (trimmed.length === 0) {
-      setDebouncedQuery('');
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setDebouncedQuery(filters.query);
-    }, 180);
-    return () => window.clearTimeout(timer);
-  }, [filters.query]);
-
-  const queryFilters = useMemo<FilterState>(
-    () =>
-      filters.query === debouncedQuery
-        ? filters
-        : { ...filters, query: debouncedQuery },
-    [filters, debouncedQuery],
-  );
-
   // フィルタ・並び替え・チャンク変更時:
   // 1) SQL集約クエリでサマリーを1行取得
   // 2) 一覧は LIMIT 50 OFFSET 0 の先頭ページのみ取得
@@ -266,22 +260,22 @@ export function App() {
       setRows([]);
       return;
     }
-    const nextStats = engine.queryAggregateStats(queryFilters, metadata.maxYear);
+    const nextStats = engine.queryAggregateStats(filters, metadata.maxYear);
     const firstPage = engine.queryRacePage(
-      queryFilters,
+      filters,
       metadata.maxYear,
       PAGE_SIZE,
       0,
     );
     setStats(nextStats);
     setRows(firstPage);
-  }, [queryFilters, metadata, engineTick]);
+  }, [filters, metadata, engineTick]);
 
   const handleLoadMore = useCallback(() => {
     const engine = engineRef.current;
     if (!engine || !metadata) return;
     const nextPage = engine.queryRacePage(
-      queryFilters,
+      filters,
       metadata.maxYear,
       PAGE_SIZE,
       rows.length,
@@ -289,7 +283,7 @@ export function App() {
     if (nextPage.length > 0) {
       setRows((prev) => [...prev, ...nextPage]);
     }
-  }, [queryFilters, metadata, rows.length]);
+  }, [filters, metadata, rows.length]);
 
   const compareItems = useMemo(() => {
     const engine = engineRef.current;
@@ -402,11 +396,42 @@ export function App() {
   );
 
   const handleQuickSearch = useCallback(
-    (keyword: string) => {
-      setFilters((prev) => ({ ...prev, query: keyword }));
-      showToast(`「${keyword}」で絞り込みました`);
+    (type: 'horse' | 'jockey', name: string) => {
+      const entity =
+        type === 'jockey'
+          ? metadata?.jockeyEntities.find((e) => e.name === name)
+          : metadata?.horseEntities.find((e) => e.name === name);
+
+      setFilters((prev) => {
+        if (entity) {
+          const exists = prev.searchChips.some(
+            (c) => c.kind === type && c.id === entity.id,
+          );
+          if (exists) return prev;
+          return {
+            ...prev,
+            searchChips: [
+              ...prev.searchChips,
+              type === 'jockey'
+                ? { kind: 'jockey', id: entity.id, label: entity.name }
+                : { kind: 'horse', id: entity.id, label: entity.name },
+            ],
+          };
+        }
+        const existsKw = prev.searchChips.some(
+          (c) => c.kind === 'keyword' && c.label === name,
+        );
+        if (existsKw) return prev;
+        return {
+          ...prev,
+          searchChips: [...prev.searchChips, { kind: 'keyword', label: name }],
+        };
+      });
+      showToast(
+        `${type === 'jockey' ? '騎手' : '馬'}「${name}」を検索条件に追加しました`,
+      );
     },
-    [showToast],
+    [metadata, showToast],
   );
 
   const handleToggleChunk = useCallback(
@@ -536,67 +561,99 @@ export function App() {
 
   // マクロ傾向分析用の条件シグネチャ・人間可読ラベル・GROUP BY クロス集計
   const macroConditionSig = useMemo(
-    () => JSON.stringify({ f: queryFilters, t: engineTick }),
-    [queryFilters, engineTick],
+    () => JSON.stringify({ f: filters, t: engineTick }),
+    [filters, engineTick],
   );
 
   const conditionSummary = useMemo(() => {
     const parts: string[] = [scopeLabel];
-    if (queryFilters.grade !== null) {
-      parts.push(GRADE_LABELS[queryFilters.grade] ?? `G${queryFilters.grade}`);
-    }
-    if (queryFilters.place !== null) {
-      parts.push(PLACE_LABELS[queryFilters.place] ?? String(queryFilters.place));
-    }
-    if (queryFilters.surface !== null) {
-      parts.push(SURFACE_LABELS[queryFilters.surface] ?? '');
-    }
-    if (queryFilters.distanceBand !== null) {
+    if (filters.grades.length > 0) {
       parts.push(
-        DISTANCE_BAND_LABELS[queryFilters.distanceBand] ??
-          queryFilters.distanceBand,
+        filters.grades.map((g) => GRADE_LABELS[g] ?? `G${g}`).join('・'),
       );
     }
-    if (queryFilters.year.type === 'recent3') parts.push('直近3年');
-    else if (queryFilters.year.type === 'recent5') parts.push('直近5年');
-    else if (queryFilters.year.type === 'recent10') parts.push('直近10年');
-    else if (queryFilters.year.type === 'range') {
+    if (filters.places.length > 0) {
       parts.push(
-        `${queryFilters.year.from ?? ''}〜${queryFilters.year.to ?? ''}年`,
+        filters.places.map((p) => PLACE_LABELS[p] ?? String(p)).join('・'),
       );
+    }
+    if (filters.surfaces.length > 0) {
+      parts.push(
+        filters.surfaces
+          .map((s) => SURFACE_LABELS[s] ?? '')
+          .filter(Boolean)
+          .join('・'),
+      );
+    }
+    if (filters.distanceBands.length > 0) {
+      parts.push(
+        filters.distanceBands
+          .map((d) => DISTANCE_BAND_LABELS[d] ?? d)
+          .join('・'),
+      );
+    }
+    if (filters.year.type === 'recent3') parts.push('直近3年');
+    else if (filters.year.type === 'recent5') parts.push('直近5年');
+    else if (filters.year.type === 'recent10') parts.push('直近10年');
+    else if (filters.year.type === 'range') {
+      parts.push(`${filters.year.from ?? ''}〜${filters.year.to ?? ''}年`);
     } else if (
-      queryFilters.year.type === 'years' &&
-      queryFilters.year.years.length > 0
+      filters.year.type === 'years' &&
+      filters.year.years.length > 0
     ) {
-      parts.push(`${queryFilters.year.years.length}年指定`);
+      parts.push(`${filters.year.years.length}年指定`);
     }
-    if (queryFilters.frameBand === 'inner') parts.push('内枠1〜3');
-    else if (queryFilters.frameBand === 'middle') parts.push('中枠4〜6');
-    else if (queryFilters.frameBand === 'outer') parts.push('外枠7〜8');
-    if (queryFilters.runningStyle) parts.push(queryFilters.runningStyle);
-    if (queryFilters.track === 'good') parts.push('良馬場');
-    else if (queryFilters.track === 'soft') parts.push('稍重〜不良');
-    if (queryFilters.popularityBand === 'fav') parts.push('1〜3人気');
-    else if (queryFilters.popularityBand === 'mid') parts.push('4〜9人気');
-    else if (queryFilters.popularityBand === 'long') parts.push('10人気〜');
-    if (queryFilters.query.trim()) {
-      parts.push(`検索:${queryFilters.query.trim()}`);
+    if (filters.frameBands.length > 0) {
+      parts.push(
+        filters.frameBands.map((b) => FRAME_BAND_LABELS[b] ?? b).join('・'),
+      );
     }
+    if (filters.runningStyles.length > 0) {
+      parts.push(filters.runningStyles.join('・'));
+    }
+    if (filters.trackConditions.length > 0) {
+      parts.push(
+        filters.trackConditions
+          .map((t) => TRACK_CONDITION_LABELS[t] ?? String(t))
+          .join('・'),
+      );
+    }
+    if (filters.popularityBands.length > 0) {
+      parts.push(
+        filters.popularityBands
+          .map((p) => POPULARITY_BAND_LABELS[p] ?? p)
+          .join('・'),
+      );
+    }
+
+    const jockeyNames = filters.searchChips
+      .filter((c) => c.kind === 'jockey')
+      .map((c) => c.label);
+    const horseNames = filters.searchChips
+      .filter((c) => c.kind === 'horse')
+      .map((c) => c.label);
+    const keywords = filters.searchChips
+      .filter((c) => c.kind === 'keyword')
+      .map((c) => c.label);
+    if (jockeyNames.length > 0) parts.push(`騎手:${jockeyNames.join('・')}`);
+    if (horseNames.length > 0) parts.push(`馬:${horseNames.join('・')}`);
+    if (keywords.length > 0) parts.push(`検索:${keywords.join('・')}`);
+
     return parts.filter(Boolean).join(' / ');
-  }, [scopeLabel, queryFilters]);
+  }, [scopeLabel, filters]);
 
   const macroTrends = useMemo<MacroTrendData>(() => {
     const engine = engineRef.current;
     if (!engine || !metadata || analyzeSubView !== 'trends') {
       return EMPTY_MACRO_TRENDS;
     }
-    return engine.queryMacroTrends(queryFilters, metadata.maxYear);
-  }, [queryFilters, metadata, engineTick, analyzeSubView]);
+    return engine.queryMacroTrends(filters, metadata.maxYear);
+  }, [filters, metadata, engineTick, analyzeSubView]);
 
   const handleRunMacroAnalysis = useCallback(async () => {
     const engine = engineRef.current;
     if (!engine || !metadata || !geminiConfig.apiKey.trim()) return;
-    const latestTrends = engine.queryMacroTrends(queryFilters, metadata.maxYear);
+    const latestTrends = engine.queryMacroTrends(filters, metadata.maxYear);
     if (stats.total === 0) return;
 
     setMacroAnalyzing(true);
@@ -625,7 +682,7 @@ export function App() {
     metadata,
     geminiConfig.apiKey,
     geminiConfig.model,
-    queryFilters,
+    filters,
     stats,
     macroConditionSig,
     conditionSummary,
@@ -680,6 +737,8 @@ export function App() {
                   availableYears={metadata.years}
                   availableGrades={metadata.availableGrades}
                   availablePlaces={metadata.availablePlaces}
+                  jockeyEntities={metadata.jockeyEntities}
+                  horseEntities={metadata.horseEntities}
                   filters={filters}
                   activeFilterCount={activeFilterCount}
                   compareIds={compareIds}
@@ -808,7 +867,7 @@ export function App() {
               appState={{
                 tab: activeTab,
                 activeFilterCount,
-                hasSearchQuery: filters.query.trim().length > 0,
+                hasSearchQuery: filters.searchChips.length > 0,
                 compareCount: compareItems.length,
                 hasGeminiApiKey: geminiConfig.apiKey.trim().length > 0,
               }}

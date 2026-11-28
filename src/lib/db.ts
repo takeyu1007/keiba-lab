@@ -14,8 +14,14 @@ import type {
   ManifestChunkInfo,
   RaceResult,
   RaceStatSummary,
+  SearchEntity,
   TrendBucketRow,
 } from '../types/keiba';
+import {
+  buildSearchIndex,
+  resolveKeywordMatches,
+  type IndexedSearchEntity,
+} from './searchNormalize';
 import {
   clearBinaryCache,
   getCachedBinary,
@@ -40,17 +46,17 @@ import {
 export const PAGE_SIZE = 50;
 
 export const DEFAULT_FILTER_STATE: FilterState = {
-  query: '',
+  searchChips: [],
   raceNameId: null,
-  grade: null,
-  place: null,
-  surface: null,
-  distanceBand: null,
+  grades: [],
+  places: [],
+  surfaces: [],
+  distanceBands: [],
   year: { type: 'all' },
-  frameBand: null,
-  runningStyle: null,
-  track: null,
-  popularityBand: null,
+  frameBands: [],
+  runningStyles: [],
+  trackConditions: [],
+  popularityBands: [],
   sortBy: 'year_finish',
 };
 
@@ -119,6 +125,7 @@ export class KeibaDatabaseEngine {
   private masterSizeBytes: number;
   private attachedChunks = new Map<string, AttachedChunk>();
   private aliasSeq = 0;
+  private searchIndex: IndexedSearchEntity[] = [];
 
   private constructor(
     sql: SqlJsStatic,
@@ -250,6 +257,47 @@ export class KeibaDatabaseEngine {
     }
   }
 
+  private queryLoadedEntities(): {
+    jockeyEntities: SearchEntity[];
+    horseEntities: SearchEntity[];
+  } {
+    const jockeyRes = this.mainDb.exec(`
+      SELECT r.jockey_id AS id, mj.jockey_name AS name, COUNT(*) AS cnt
+      FROM all_race_results r
+      JOIN master.master_jockeys mj ON r.jockey_id = mj.jockey_id
+      WHERE r.jockey_id IS NOT NULL
+      GROUP BY r.jockey_id
+      ORDER BY cnt DESC, mj.jockey_name ASC;
+    `);
+    const jockeyEntities: SearchEntity[] = (jockeyRes[0]?.values ?? []).map(
+      (v) => ({
+        type: 'jockey',
+        id: Number(v[0]),
+        name: String(v[1]),
+        count: Number(v[2]),
+      }),
+    );
+
+    const horseRes = this.mainDb.exec(`
+      SELECT r.horse_id AS id, mh.horse_name AS name, COUNT(*) AS cnt
+      FROM all_race_results r
+      JOIN master.master_horses mh ON r.horse_id = mh.horse_id
+      GROUP BY r.horse_id
+      ORDER BY cnt DESC, mh.horse_name ASC;
+    `);
+    const horseEntities: SearchEntity[] = (horseRes[0]?.values ?? []).map(
+      (v) => ({
+        type: 'horse',
+        id: Number(v[0]),
+        name: String(v[1]),
+        count: Number(v[2]),
+      }),
+    );
+
+    this.searchIndex = buildSearchIndex(jockeyEntities, horseEntities);
+    return { jockeyEntities, horseEntities };
+  }
+
   private hasMasterRaceStatsTable(): boolean {
     try {
       const res = this.mainDb.exec(
@@ -282,6 +330,7 @@ export class KeibaDatabaseEngine {
     const loadedEntries = Array.from(this.attachedChunks.values());
 
     if (loadedEntries.length === 0) {
+      this.searchIndex = [];
       return {
         version: this.manifest.version,
         generatedAt: this.manifest.generatedAt,
@@ -301,10 +350,14 @@ export class KeibaDatabaseEngine {
         raceStats: [],
         availableGrades: [],
         availablePlaces: [],
+        jockeyEntities: [],
+        horseEntities: [],
         chunks,
         cacheStats,
       };
     }
+
+    const { jockeyEntities, horseEntities } = this.queryLoadedEntities();
 
     // 事前集計テーブル master_race_stats が存在する場合は全件スキャンせず O(レース種別数) で高速取得
     if (this.hasMasterRaceStatsTable()) {
@@ -457,6 +510,8 @@ export class KeibaDatabaseEngine {
         raceStats,
         availableGrades,
         availablePlaces,
+        jockeyEntities,
+        horseEntities,
         chunks,
         cacheStats,
       };
@@ -507,6 +562,8 @@ export class KeibaDatabaseEngine {
       raceStats: [],
       availableGrades: [],
       availablePlaces: [],
+      jockeyEntities,
+      horseEntities,
       chunks,
       cacheStats,
     };
@@ -517,7 +574,11 @@ export class KeibaDatabaseEngine {
    * （テキスト検索もマスタ先絞り込みサブクエリで行うため不要なクロスDB JOINは発生しない）
    */
   queryAggregateStats(filters: FilterState, maxYear: number): AggregateStats {
-    const { whereSql, params } = buildWhereClause(filters, maxYear);
+    const { whereSql, params } = buildWhereClause(
+      filters,
+      maxYear,
+      this.searchIndex,
+    );
 
     const sql = `
       SELECT
@@ -587,7 +648,11 @@ export class KeibaDatabaseEngine {
    * GROUP BY クロス集計を数値カラムのみで高速実行する
    */
   queryMacroTrends(filters: FilterState, maxYear: number): MacroTrendData {
-    const { whereSql, params } = buildWhereClause(filters, maxYear);
+    const { whereSql, params } = buildWhereClause(
+      filters,
+      maxYear,
+      this.searchIndex,
+    );
 
     const runGroupQuery = (
       groupExpr: string,
@@ -814,7 +879,11 @@ export class KeibaDatabaseEngine {
     limit = PAGE_SIZE,
     offset = 0,
   ): RaceResult[] {
-    const { whereSql, params } = buildWhereClause(filters, maxYear);
+    const { whereSql, params } = buildWhereClause(
+      filters,
+      maxYear,
+      this.searchIndex,
+    );
     const orderByInner = buildOrderByClause(filters.sortBy, 'r');
     const orderByOuter = buildOrderByClause(filters.sortBy, 'p');
 
@@ -1015,6 +1084,7 @@ async function loadBinaryWithCache(
 function buildWhereClause(
   filters: FilterState,
   maxYear: number,
+  searchIndex: IndexedSearchEntity[],
 ): { whereSql: string; params: SqlValue[] } {
   const conditions: string[] = [];
   const params: SqlValue[] = [];
@@ -1024,41 +1094,94 @@ function buildWhereClause(
     params.push(filters.raceNameId);
   }
 
-  if (filters.grade !== null) {
-    conditions.push('r.grade = ?');
-    params.push(filters.grade);
+  if (filters.grades.length > 0) {
+    const ph = filters.grades.map(() => '?').join(', ');
+    conditions.push(`r.grade IN (${ph})`);
+    params.push(...filters.grades);
   }
 
-  if (filters.place !== null) {
-    conditions.push('r.place = ?');
-    params.push(filters.place);
+  if (filters.places.length > 0) {
+    const ph = filters.places.map(() => '?').join(', ');
+    conditions.push(`r.place IN (${ph})`);
+    params.push(...filters.places);
   }
 
-  if (filters.surface !== null) {
-    conditions.push('r.surface = ?');
-    params.push(filters.surface);
+  if (filters.surfaces.length > 0) {
+    const ph = filters.surfaces.map(() => '?').join(', ');
+    conditions.push(`r.surface IN (${ph})`);
+    params.push(...filters.surfaces);
   }
 
-  if (filters.distanceBand === 'sprint') {
-    conditions.push('r.distance <= 1400');
-  } else if (filters.distanceBand === 'mile') {
-    conditions.push('r.distance BETWEEN 1401 AND 1800');
-  } else if (filters.distanceBand === 'middle') {
-    conditions.push('r.distance BETWEEN 1801 AND 2200');
-  } else if (filters.distanceBand === 'long') {
-    conditions.push('r.distance >= 2201');
+  if (filters.distanceBands.length > 0) {
+    const distOr: string[] = [];
+    for (const band of filters.distanceBands) {
+      if (band === 'sprint') distOr.push('r.distance <= 1400');
+      else if (band === 'mile') distOr.push('r.distance BETWEEN 1401 AND 1800');
+      else if (band === 'middle') distOr.push('r.distance BETWEEN 1801 AND 2200');
+      else if (band === 'long') distOr.push('r.distance >= 2201');
+    }
+    if (distOr.length > 0) {
+      conditions.push(`(${distOr.join(' OR ')})`);
+    }
   }
 
-  const trimmed = filters.query.trim();
-  if (trimmed.length > 0) {
-    const tokens = trimmed.split(/[\s\u3000]+/).filter(Boolean);
+  // 複数選択検索チップ:
+  // - 同種（騎手同士 / 馬同士）は IN (...) で OR 結合（例: ルメール + 武豊 -> 2人の騎乗データ）
+  // - 異種（騎手 × 馬）は AND 結合（例: 武豊 + ドウデュース -> その組み合わせのみ）
+  const selectedJockeyIds = filters.searchChips
+    .filter(
+      (c): c is Extract<(typeof filters.searchChips)[number], { kind: 'jockey' }> =>
+        c.kind === 'jockey',
+    )
+    .map((c) => c.id);
+
+  if (selectedJockeyIds.length > 0) {
+    const ph = selectedJockeyIds.map(() => '?').join(', ');
+    conditions.push(`r.jockey_id IN (${ph})`);
+    params.push(...selectedJockeyIds);
+  }
+
+  const selectedHorseIds = filters.searchChips
+    .filter(
+      (c): c is Extract<(typeof filters.searchChips)[number], { kind: 'horse' }> =>
+        c.kind === 'horse',
+    )
+    .map((c) => c.id);
+
+  if (selectedHorseIds.length > 0) {
+    const ph = selectedHorseIds.map(() => '?').join(', ');
+    conditions.push(`r.horse_id IN (${ph})`);
+    params.push(...selectedHorseIds);
+  }
+
+  // 自由キーワードチップ（候補選択せず「決定」した場合）も読み・ローマ字解決でヒット
+  const keywordChips = filters.searchChips.filter(
+    (c): c is Extract<(typeof filters.searchChips)[number], { kind: 'keyword' }> =>
+      c.kind === 'keyword',
+  );
+  for (const chip of keywordChips) {
+    const tokens = chip.label.trim().split(/[\s\u3000]+/).filter(Boolean);
     for (const token of tokens) {
-      // マスタ側を先に絞って ID 集合に落とし込み、チャンクDB側の idx_horse_id / idx_jockey_id を効かせる
-      conditions.push(
-        `(r.horse_id IN (SELECT horse_id FROM master.master_horses WHERE horse_name LIKE ?) OR r.jockey_id IN (SELECT jockey_id FROM master.master_jockeys WHERE jockey_name LIKE ?))`,
-      );
-      const pattern = `%${token}%`;
-      params.push(pattern, pattern);
+      const { horseIds, jockeyIds } = resolveKeywordMatches(token, searchIndex);
+      const orParts: string[] = [];
+      if (horseIds.length > 0) {
+        orParts.push(`r.horse_id IN (${horseIds.map(() => '?').join(', ')})`);
+        params.push(...horseIds);
+      }
+      if (jockeyIds.length > 0) {
+        orParts.push(`r.jockey_id IN (${jockeyIds.map(() => '?').join(', ')})`);
+        params.push(...jockeyIds);
+      }
+      if (orParts.length > 0) {
+        conditions.push(`(${orParts.join(' OR ')})`);
+      } else {
+        // インデックス外文字へのフォールバック
+        conditions.push(
+          `(r.horse_id IN (SELECT horse_id FROM master.master_horses WHERE horse_name LIKE ?) OR r.jockey_id IN (SELECT jockey_id FROM master.master_jockeys WHERE jockey_name LIKE ?))`,
+        );
+        const pattern = `%${token}%`;
+        params.push(pattern, pattern);
+      }
     }
   }
 
@@ -1091,31 +1214,45 @@ function buildWhereClause(
     params.push(...filters.year.years);
   }
 
-  if (filters.frameBand === 'inner') {
-    conditions.push('r.frame_no BETWEEN 1 AND 3');
-  } else if (filters.frameBand === 'middle') {
-    conditions.push('r.frame_no BETWEEN 4 AND 6');
-  } else if (filters.frameBand === 'outer') {
-    conditions.push('r.frame_no BETWEEN 7 AND 8');
+  if (filters.frameBands.length > 0) {
+    const frameOr: string[] = [];
+    for (const band of filters.frameBands) {
+      if (band === 'inner') frameOr.push('r.frame_no BETWEEN 1 AND 3');
+      else if (band === 'middle') frameOr.push('r.frame_no BETWEEN 4 AND 6');
+      else if (band === 'outer') frameOr.push('r.frame_no BETWEEN 7 AND 8');
+    }
+    if (frameOr.length > 0) {
+      conditions.push(`(${frameOr.join(' OR ')})`);
+    }
   }
 
-  if (filters.runningStyle) {
-    conditions.push('r.running_style = ?');
-    params.push(RUNNING_STYLE_TO_CODE[filters.runningStyle]);
+  if (filters.runningStyles.length > 0) {
+    const codes = filters.runningStyles
+      .map((s) => RUNNING_STYLE_TO_CODE[s])
+      .filter((c): c is number => typeof c === 'number');
+    if (codes.length > 0) {
+      const ph = codes.map(() => '?').join(', ');
+      conditions.push(`r.running_style IN (${ph})`);
+      params.push(...codes);
+    }
   }
 
-  if (filters.track === 'good') {
-    conditions.push('r.track_condition = 1');
-  } else if (filters.track === 'soft') {
-    conditions.push('r.track_condition IN (2, 3, 4)');
+  if (filters.trackConditions.length > 0) {
+    const ph = filters.trackConditions.map(() => '?').join(', ');
+    conditions.push(`r.track_condition IN (${ph})`);
+    params.push(...filters.trackConditions);
   }
 
-  if (filters.popularityBand === 'fav') {
-    conditions.push('r.popularity BETWEEN 1 AND 3');
-  } else if (filters.popularityBand === 'mid') {
-    conditions.push('r.popularity BETWEEN 4 AND 9');
-  } else if (filters.popularityBand === 'long') {
-    conditions.push('r.popularity >= 10');
+  if (filters.popularityBands.length > 0) {
+    const popOr: string[] = [];
+    for (const band of filters.popularityBands) {
+      if (band === 'fav') popOr.push('r.popularity BETWEEN 1 AND 3');
+      else if (band === 'mid') popOr.push('r.popularity BETWEEN 4 AND 9');
+      else if (band === 'long') popOr.push('r.popularity >= 10');
+    }
+    if (popOr.length > 0) {
+      conditions.push(`(${popOr.join(' OR ')})`);
+    }
   }
 
   const whereSql =

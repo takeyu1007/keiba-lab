@@ -1,14 +1,14 @@
 {
-  "version": "2025-fc2259df",
-  "generatedAt": "2026-11-28T09:13:02Z",
+  "version": "2026-6de701a8",
+  "generatedAt": "2026-11-28T10:04:04Z",
   "master": {
     "file": "data/master.sqlite",
-    "hash": "65ffd8e2b217",
-    "sizeBytes": 143360,
+    "hash": "38d770c4676e",
+    "sizeBytes": 151552,
     "counts": {
       "races": 24,
-      "horses": 1652,
-      "jockeys": 196
+      "horses": 1776,
+      "jockeys": 209
     }
   },
   "chunks": [
@@ -16,7 +16,7 @@
       "id": "g1_2016_2025",
       "label": "JRA 平地G1（2016〜2025）",
       "file": "data/chunks/g1_2016_2025.sqlite",
-      "hash": "6259b82c6546",
+      "hash": "0ccbeef4742c",
       "yearFrom": 2016,
       "yearTo": 2025,
       "years": [
@@ -36,6 +36,24 @@
       "raceCount": 236,
       "records": 3945,
       "sizeBytes": 880640,
+      "defaultLoad": true
+    },
+    {
+      "id": "g1_2025late_2026_2025_2026",
+      "label": "JRA 平地G1（2025〜2026）",
+      "file": "data/chunks/g1_2025late_2026_2025_2026.sqlite",
+      "hash": "529925a3ef77",
+      "yearFrom": 2025,
+      "yearTo": 2026,
+      "years": [
+        2026,
+        2025
+      ],
+      "minDate": "2025-12-27",
+      "maxDate": "2026-11-22",
+      "raceCount": 20,
+      "records": 343,
+      "sizeBytes": 131072,
       "defaultLoad": true
     }
   ]

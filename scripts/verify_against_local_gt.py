@@ -97,10 +97,10 @@ def is_horse_name_match(csv_name: str, jv_name: str) -> bool:
 def main() -> None:
     root = Path(__file__).resolve().parent.parent
     gt_path = root / "work" / "公開禁止" / "20151219_20261123_keibadata.csv"
-    csv_path = (
-        Path(sys.argv[1]).resolve()
+    csv_paths = (
+        [Path(arg).resolve() for arg in sys.argv[1:]]
         if len(sys.argv) > 1
-        else root / "data" / "csv" / "g1_2016_2025.csv"
+        else sorted((root / "data" / "csv").glob("*.csv"))
     )
 
     if not gt_path.exists():
@@ -108,9 +108,10 @@ def main() -> None:
         sys.exit(0)
 
     by_race: dict[str, list[dict]] = defaultdict(list)
-    with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
-        for row in csv.DictReader(f):
-            by_race[row["id"][:-2]].append(row)
+    for csv_path in csv_paths:
+        with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
+            for row in csv.DictReader(f):
+                by_race[row["id"][:-2]].append(row)
 
     gt_by_race = load_jravan_g1_gt(gt_path, set(by_race.keys()))
 
@@ -190,7 +191,8 @@ def main() -> None:
                     diffs["horse_weight"].append((rlabel, hno, r["horse_name"], csv_w, gt_w))
 
     total_diffs = sum(len(v) for v in diffs.values())
-    print(f"=== JRA-VAN Local Ground-Truth Verification ({csv_path.name}) ===")
+    target_label = ", ".join(p.name for p in csv_paths)
+    print(f"=== JRA-VAN Local Ground-Truth Verification ({target_label}) ===")
     print(f"  Checked races:  {checked_races}")
     print(f"  Checked horses: {checked_horses}")
     print(f"  9-char prefix name matches (allowed): {prefix_name_matches}")

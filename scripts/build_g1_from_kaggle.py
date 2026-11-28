@@ -98,6 +98,51 @@ OUTPUT_COLUMNS = [
 
 WEIGHT_PATTERN = re.compile(r"^(\d+)\(([+-]?\d+)\)$")
 
+# 4文字略称（Kaggle由来）→ 正式騎手名への統一マップ（全期間で同一騎手を1IDに集約）
+JOCKEY_CANONICAL_MAP = {
+    "ルメール": "C.ルメール",
+    "M.デム": "M.デムーロ",
+    "C.デム": "C.デムーロ",
+    "ムーア": "R.ムーア",
+    "モレイラ": "J.モレイラ",
+    "レーン": "D.レーン",
+    "ボウマン": "H.ボウマン",
+    "スミヨン": "C.スミヨン",
+    "デットー": "L.デットーリ",
+    "ビュイッ": "W.ビュイック",
+    "マーフィ": "O.マーフィー",
+    "マーカン": "T.マーカンド",
+    "ドイル": "H.ドイル",
+    "ムルザバ": "B.ムルザバエフ",
+    "シュタル": "A.シュタルケ",
+    "バルザロ": "M.バルザローナ",
+    "ギュイヨ": "M.ギュイヨン",
+    "ブノワ": "G.ブノワ",
+    "キング": "R.キング",
+    "マクドナ": "J.マクドナルド",
+    "ピーヒュ": "R.ピーヒュレク",
+    "プーシャ": "A.プーシャン",
+    "ヴェロン": "M.ヴェロン",
+    "ベリー": "F.ベリー",
+    "ブドー": "P.ブドー",
+    "ミナリク": "F.ミナリク",
+    "ディー": "M.ディー",
+    "ザーラ": "M.ザーラ",
+    "ジェルー": "F.ジェルー",
+    "ファーガ": "I.ファーガソン",
+    "パリッシ": "C.パリッシュ",
+    "ポルク": "D.ポルク",
+    "佐々木大": "佐々木大輔",
+    "石川裕紀": "石川裕紀人",
+    "藤田菜七": "藤田菜七子",
+    "吉村誠之": "吉村誠之助",
+    "武士沢友": "武士沢友治",
+    "竹之下智": "竹之下智昭",
+    "藤井勘一": "藤井勘一郎",
+    "御神本訓": "御神本訓史",
+    "永島まな": "永島まなみ",
+}
+
 
 def normalize_text(raw: str | None) -> str:
     val = (raw or "").strip()
@@ -105,6 +150,11 @@ def normalize_text(raw: str | None) -> str:
         return ""
     val = unicodedata.normalize("NFKC", val)
     return re.sub(r"\s+", "", val)
+
+
+def canonicalize_jockey(raw: str | None) -> str:
+    val = normalize_text(raw)
+    return JOCKEY_CANONICAL_MAP.get(val, val)
 
 
 def parse_time_to_seconds(raw: str | None) -> tuple[str, str]:
@@ -277,7 +327,7 @@ def extract_from_kaggle2(kaggle2_path: Path) -> list[dict]:
                     "horse_no": str(horse_no),
                     "horse_name": rec["馬名"].strip(),
                     "sex_age": sex_age,
-                    "jockey": normalize_text(rec["騎手"]),
+                    "jockey": canonicalize_jockey(rec["騎手"]),
                     "weight_carried": weight_carried,
                     "horse_weight": horse_weight,
                     "weight_diff": weight_diff,
@@ -367,7 +417,7 @@ def extract_from_kaggle1(
                     "horse_no": str(horse_no),
                     "horse_name": rec["horse_name"].strip(),
                     "sex_age": rec["sex_age"].strip(),
-                    "jockey": normalize_text(rec["jockey_name"]),
+                    "jockey": canonicalize_jockey(rec["jockey_name"]),
                     "weight_carried": weight_carried,
                     "horse_weight": horse_weight,
                     "weight_diff": weight_diff,

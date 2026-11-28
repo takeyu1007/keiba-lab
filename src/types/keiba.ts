@@ -43,7 +43,6 @@ export type YearFilter =
   | { type: 'years'; years: number[] };
 
 export type FrameBand = 'inner' | 'middle' | 'outer';
-export type TrackFilter = 'good' | 'soft';
 export type PopularityBand = 'fav' | 'mid' | 'long';
 export type SurfaceFilter = 1 | 2;
 export type DistanceBand = 'sprint' | 'mile' | 'middle' | 'long';
@@ -57,18 +56,33 @@ export type SortKey =
   | 'odds_desc'
   | 'frame_horse_asc';
 
+export type SearchEntityType = 'jockey' | 'horse';
+
+export interface SearchEntity {
+  type: SearchEntityType;
+  id: number;
+  name: string;
+  count: number;
+  reading?: string;
+}
+
+export type SearchChip =
+  | { kind: 'jockey'; id: number; label: string }
+  | { kind: 'horse'; id: number; label: string }
+  | { kind: 'keyword'; label: string };
+
 export interface FilterState {
-  query: string;
+  searchChips: SearchChip[];
   raceNameId: number | null;
-  grade: number | null;
-  place: number | null;
-  surface: SurfaceFilter | null;
-  distanceBand: DistanceBand | null;
+  grades: number[];
+  places: number[];
+  surfaces: SurfaceFilter[];
+  distanceBands: DistanceBand[];
   year: YearFilter;
-  frameBand: FrameBand | null;
-  runningStyle: RunningStyle | null;
-  track: TrackFilter | null;
-  popularityBand: PopularityBand | null;
+  frameBands: FrameBand[];
+  runningStyles: RunningStyle[];
+  trackConditions: number[];
+  popularityBands: PopularityBand[];
   sortBy: SortKey;
 }
 
@@ -190,6 +204,8 @@ export interface DbMetadata {
   raceStats: RaceStatSummary[];
   availableGrades: number[];
   availablePlaces: number[];
+  jockeyEntities: SearchEntity[];
+  horseEntities: SearchEntity[];
   minYear: number;
   maxYear: number;
   minDate: string;

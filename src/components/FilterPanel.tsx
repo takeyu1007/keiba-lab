@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarRange,
+  Check,
   ChevronDown,
   ChevronUp,
   RotateCcw,
@@ -14,16 +15,25 @@ import type {
   FrameBand,
   PopularityBand,
   RunningStyle,
+  SearchChip,
+  SearchEntity,
   SurfaceFilter,
-  TrackFilter,
 } from '../types/keiba';
 import { GRADE_LABELS, PLACE_LABELS } from '../lib/codes';
+import {
+  buildSearchIndex,
+  normalizeForSearch,
+  searchEntities,
+  type IndexedSearchEntity,
+} from '../lib/searchNormalize';
 
 interface FilterPanelProps {
   filters: FilterState;
   availableYears: number[];
   availableGrades: number[];
   availablePlaces: number[];
+  jockeyEntities: SearchEntity[];
+  horseEntities: SearchEntity[];
   activeFilterCount: number;
   onChange: (next: FilterState) => void;
   onReset: () => void;
@@ -33,6 +43,7 @@ const SURFACE_OPTIONS: { value: SurfaceFilter; label: string }[] = [
   { value: 1, label: '芝' },
   { value: 2, label: 'ダート' },
 ];
+const ALL_SURFACE_VALUES: SurfaceFilter[] = SURFACE_OPTIONS.map((o) => o.value);
 
 const DISTANCE_OPTIONS: { value: DistanceBand; label: string }[] = [
   { value: 'sprint', label: '短距離 〜1400' },
@@ -40,37 +51,164 @@ const DISTANCE_OPTIONS: { value: DistanceBand; label: string }[] = [
   { value: 'middle', label: '中距離 1801〜2200' },
   { value: 'long', label: '長距離 2201〜' },
 ];
+const ALL_DISTANCE_VALUES: DistanceBand[] = DISTANCE_OPTIONS.map(
+  (o) => o.value,
+);
 
 const FRAME_OPTIONS: { value: FrameBand; label: string }[] = [
   { value: 'inner', label: '内枠 1〜3' },
   { value: 'middle', label: '中枠 4〜6' },
   { value: 'outer', label: '外枠 7〜8' },
 ];
+const ALL_FRAME_VALUES: FrameBand[] = FRAME_OPTIONS.map((o) => o.value);
 
 const STYLE_OPTIONS: RunningStyle[] = ['逃げ', '先行', '差し', '追込'];
 
-const TRACK_OPTIONS: { value: TrackFilter; label: string }[] = [
-  { value: 'good', label: '良' },
-  { value: 'soft', label: '稍重・重・不良' },
+const TRACK_OPTIONS: { value: number; label: string }[] = [
+  { value: 1, label: '良' },
+  { value: 2, label: '稍重' },
+  { value: 3, label: '重' },
+  { value: 4, label: '不良' },
 ];
+const ALL_TRACK_VALUES: number[] = TRACK_OPTIONS.map((o) => o.value);
 
 const POP_OPTIONS: { value: PopularityBand; label: string }[] = [
   { value: 'fav', label: '1〜3人気' },
   { value: 'mid', label: '4〜9人気' },
   { value: 'long', label: '10人気〜' },
 ];
+const ALL_POP_VALUES: PopularityBand[] = POP_OPTIONS.map((o) => o.value);
+
+function toggleMultiOption<T>(
+  current: T[],
+  value: T,
+  allValues: readonly T[],
+): T[] {
+  const next = current.includes(value)
+    ? current.filter((v) => v !== value)
+    : [...current, value];
+  // 同じ行の全選択肢が選ばれたら「すべて（絞り込みなし）」へ正規化
+  if (allValues.length > 0 && next.length >= allValues.length) {
+    return [];
+  }
+  return next;
+}
 
 export function FilterPanel({
   filters,
   availableYears,
   availableGrades,
   availablePlaces,
+  jockeyEntities,
+  horseEntities,
   activeFilterCount,
   onChange,
   onReset,
 }: FilterPanelProps) {
   const [expanded, setExpanded] = useState(true);
   const [yearDetailOpen, setYearDetailOpen] = useState(false);
+  const [draftQuery, setDraftQuery] = useState('');
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
+
+  const searchIndex = useMemo(
+    () => buildSearchIndex(jockeyEntities, horseEntities),
+    [jockeyEntities, horseEntities],
+  );
+
+  const suggestions = useMemo(
+    () =>
+      draftQuery.trim().length > 0
+        ? searchEntities(draftQuery, searchIndex, 10)
+        : [],
+    [draftQuery, searchIndex],
+  );
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        searchBoxRef.current &&
+        !searchBoxRef.current.contains(e.target as Node)
+      ) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  const isEntitySelected = (entity: IndexedSearchEntity) =>
+    filters.searchChips.some(
+      (c) =>
+        (entity.type === 'jockey' && c.kind === 'jockey' && c.id === entity.id) ||
+        (entity.type === 'horse' && c.kind === 'horse' && c.id === entity.id),
+    );
+
+  const handleToggleEntityChip = (entity: IndexedSearchEntity) => {
+    const exists = isEntitySelected(entity);
+    const nextChips: SearchChip[] = exists
+      ? filters.searchChips.filter(
+          (c) => !(c.kind === entity.type && c.id === entity.id),
+        )
+      : [
+          ...filters.searchChips,
+          entity.type === 'jockey'
+            ? { kind: 'jockey', id: entity.id, label: entity.name }
+            : { kind: 'horse', id: entity.id, label: entity.name },
+        ];
+    onChange({ ...filters, searchChips: nextChips });
+    setDraftQuery('');
+    setDropdownOpen(false);
+  };
+
+  const handleCommitSearch = () => {
+    const trimmed = draftQuery.trim();
+    if (!trimmed) return;
+
+    // 入力文字列が既存マスタと完全一致するならエンティティチップとして確定
+    const qNorm = normalizeForSearch(trimmed);
+    const exactMatch = suggestions.find((s) => s.normalizedName === qNorm);
+    if (exactMatch) {
+      if (!isEntitySelected(exactMatch)) {
+        handleToggleEntityChip(exactMatch);
+      } else {
+        setDraftQuery('');
+        setDropdownOpen(false);
+      }
+      return;
+    }
+
+    // 複数候補にまたがる語（例: 「横山」「yoko」「武」）はキーワードチップとして追加
+    const dupKeyword = filters.searchChips.some(
+      (c) =>
+        c.kind === 'keyword' &&
+        normalizeForSearch(c.label) === qNorm,
+    );
+    if (!dupKeyword) {
+      onChange({
+        ...filters,
+        searchChips: [
+          ...filters.searchChips,
+          { kind: 'keyword', label: trimmed },
+        ],
+      });
+    }
+    setDraftQuery('');
+    setDropdownOpen(false);
+  };
+
+  const handleRemoveChip = (index: number) => {
+    onChange({
+      ...filters,
+      searchChips: filters.searchChips.filter((_, idx) => idx !== index),
+    });
+  };
+
+  const handleResetAll = () => {
+    setDraftQuery('');
+    setDropdownOpen(false);
+    onReset();
+  };
 
   const selectedYears =
     filters.year.type === 'years' ? filters.year.years : [];
@@ -137,44 +275,141 @@ export function FilterPanel({
 
   return (
     <section className="border-b border-slate-200 bg-white px-3 py-2.5 dark:border-slate-800/80 dark:bg-slate-900/50">
-      {/* 検索バー + リセット + 条件開閉 */}
+      {/* 検索バー（候補ドロップダウン付き） + 決定 + リセット + 条件開閉 */}
       <div className="flex items-center gap-1.5">
-        <div className="relative min-w-0 flex-1">
+        <div ref={searchBoxRef} className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
-            type="search"
-            value={filters.query}
-            onChange={(e) => onChange({ ...filters, query: e.target.value })}
-            placeholder="馬名・騎手で検索"
-            aria-label="馬名・騎手名で検索"
-            className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-8 pl-8 text-base text-slate-900 placeholder:text-sm placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-950/90 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-950"
+            type="text"
+            value={draftQuery}
+            onFocus={() => {
+              if (draftQuery.trim().length > 0) setDropdownOpen(true);
+            }}
+            onChange={(e) => {
+              setDraftQuery(e.target.value);
+              setDropdownOpen(e.target.value.trim().length > 0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleCommitSearch();
+              } else if (e.key === 'Escape') {
+                setDropdownOpen(false);
+              }
+            }}
+            placeholder="馬・騎手（例: yoko, ルメール）"
+            aria-label="馬名・騎手名で検索（漢字・かな・ローマ字対応）"
+            autoComplete="off"
+            className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 pr-8 pl-8 text-base text-slate-900 placeholder:text-xs placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700/80 dark:bg-slate-950/90 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-950"
           />
-          {filters.query.length > 0 && (
+          {draftQuery.length > 0 && (
             <button
               type="button"
-              onClick={() => onChange({ ...filters, query: '' })}
-              aria-label="検索語をクリア"
+              onClick={() => {
+                setDraftQuery('');
+                setDropdownOpen(false);
+              }}
+              aria-label="入力をクリア"
               className="absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
             >
               <X className="h-4 w-4" />
             </button>
           )}
+
+          {/* オートコンプリート候補ドロップダウン */}
+          {dropdownOpen && draftQuery.trim().length > 0 && (
+            <div
+              role="listbox"
+              aria-label="馬名・騎手名の検索候補"
+              className="absolute top-full right-0 left-0 z-40 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900"
+            >
+              {suggestions.length === 0 ? (
+                <div className="px-3 py-3 text-xs text-slate-500 dark:text-slate-400">
+                  該当候補なし（「決定」でキーワード検索を追加できます）
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {suggestions.map((entity) => {
+                    const selected = isEntitySelected(entity);
+                    return (
+                      <button
+                        key={`${entity.type}-${entity.id}`}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onClick={() => handleToggleEntityChip(entity)}
+                        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition ${
+                          selected
+                            ? 'bg-emerald-50/80 dark:bg-emerald-500/15'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/80'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                              entity.type === 'jockey'
+                                ? 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300'
+                                : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
+                            }`}
+                          >
+                            {entity.type === 'jockey' ? '騎手' : '馬'}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
+                              {entity.name}
+                            </div>
+                            {entity.reading &&
+                              entity.reading !==
+                                normalizeForSearch(entity.name) && (
+                                <div className="truncate text-[10px] text-slate-400 dark:text-slate-500">
+                                  {entity.reading}
+                                </div>
+                              )}
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="text-[10px] text-slate-400 tabular-nums dark:text-slate-500">
+                            {entity.count}件
+                          </span>
+                          {selected && (
+                            <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
-        {/* 検索テキスト・全フィルタ一括リセットボタン */}
+        {/* 決定ボタン（検索窓とリセットの間に配置） */}
         <button
           type="button"
-          onClick={onReset}
-          disabled={!hasAnyFilter}
+          onClick={handleCommitSearch}
+          disabled={draftQuery.trim().length === 0}
+          className="flex h-11 shrink-0 items-center justify-center rounded-xl bg-emerald-600 px-2.5 text-xs font-bold text-white shadow-2xs transition hover:bg-emerald-700 active:scale-95 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-600"
+        >
+          決定
+        </button>
+
+        {/* 全フィルタ一括リセットボタン */}
+        <button
+          type="button"
+          onClick={handleResetAll}
+          disabled={!hasAnyFilter && draftQuery.length === 0}
           aria-label="検索と条件をすべてリセット"
+          title="すべてリセット"
           className={`flex h-11 shrink-0 items-center gap-1 rounded-xl border px-2 text-xs font-semibold transition ${
-            hasAnyFilter
+            hasAnyFilter || draftQuery.length > 0
               ? 'border-rose-300 bg-rose-50 text-rose-700 active:scale-95 dark:border-rose-500/50 dark:bg-rose-500/15 dark:text-rose-200'
               : 'cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-600'
           }`}
         >
           <RotateCcw className="h-3.5 w-3.5" />
-          <span>リセット</span>
+          <span className="hidden min-[400px]:inline">リセット</span>
         </button>
 
         <button
@@ -201,6 +436,52 @@ export function FilterPanel({
           )}
         </button>
       </div>
+
+      {/* 確定済み 複数選択チップ（検索窓の直下に表示） */}
+      {filters.searchChips.length > 0 && (
+        <div className="mt-2 space-y-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {filters.searchChips.map((chip, idx) => {
+              const chipStyle =
+                chip.kind === 'jockey'
+                  ? 'border-sky-300 bg-sky-50 text-sky-900 dark:border-sky-500/50 dark:bg-sky-500/15 dark:text-sky-200'
+                  : chip.kind === 'horse'
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-500/50 dark:bg-emerald-500/15 dark:text-emerald-200'
+                    : 'border-slate-300 bg-slate-100 text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200';
+              const tagLabel =
+                chip.kind === 'jockey'
+                  ? '騎手'
+                  : chip.kind === 'horse'
+                    ? '馬'
+                    : '検索';
+              return (
+                <span
+                  key={`${chip.kind}-${'id' in chip ? chip.id : chip.label}-${idx}`}
+                  className={`inline-flex items-center gap-1 rounded-full border py-0.5 pr-1.5 pl-2 text-xs font-semibold ${chipStyle}`}
+                >
+                  <span className="text-[10px] font-bold opacity-75">
+                    {tagLabel}
+                  </span>
+                  <span>{chip.label}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveChip(idx)}
+                    aria-label={`${chip.label}を検索条件から削除`}
+                    className="ml-0.5 flex h-4 w-4 items-center justify-center rounded-full hover:bg-black/10 dark:hover:bg-white/15"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+          {filters.searchChips.length >= 2 && (
+            <p className="text-[10px] text-slate-400 dark:text-slate-500">
+              ※ 騎手同士・馬同士はOR（いずれか）、騎手×馬はAND（組み合わせ）で絞り込み中
+            </p>
+          )}
+        </div>
+      )}
 
       {/* クイックフィルタチップ群（AND条件） */}
       {expanded && (
@@ -394,8 +675,8 @@ export function FilterPanel({
                   <>
                     <FilterChip
                       compact
-                      active={filters.grade === null}
-                      onClick={() => onChange({ ...filters, grade: null })}
+                      active={filters.grades.length === 0}
+                      onClick={() => onChange({ ...filters, grades: [] })}
                     >
                       すべて
                     </FilterChip>
@@ -403,12 +684,15 @@ export function FilterPanel({
                       <FilterChip
                         key={gradeCode}
                         compact
-                        active={filters.grade === gradeCode}
+                        active={filters.grades.includes(gradeCode)}
                         onClick={() =>
                           onChange({
                             ...filters,
-                            grade:
-                              filters.grade === gradeCode ? null : gradeCode,
+                            grades: toggleMultiOption(
+                              filters.grades,
+                              gradeCode,
+                              availableGrades,
+                            ),
                           })
                         }
                       >
@@ -420,13 +704,13 @@ export function FilterPanel({
               </ChipRow>
             )}
 
-            {/* 競馬場（DB内存在値から動的生成） */}
+            {/* 競馬場（DB内存在値から動的生成・複数選択可） */}
             {availablePlaces.length > 0 && (
               <ChipRow label="競馬場">
                 <FilterChip
                   compact
-                  active={filters.place === null}
-                  onClick={() => onChange({ ...filters, place: null })}
+                  active={filters.places.length === 0}
+                  onClick={() => onChange({ ...filters, places: [] })}
                 >
                   すべて
                 </FilterChip>
@@ -434,11 +718,15 @@ export function FilterPanel({
                   <FilterChip
                     key={placeCode}
                     compact
-                    active={filters.place === placeCode}
+                    active={filters.places.includes(placeCode)}
                     onClick={() =>
                       onChange({
                         ...filters,
-                        place: filters.place === placeCode ? null : placeCode,
+                        places: toggleMultiOption(
+                          filters.places,
+                          placeCode,
+                          availablePlaces,
+                        ),
                       })
                     }
                   >
@@ -448,12 +736,12 @@ export function FilterPanel({
               </ChipRow>
             )}
 
-            {/* コース種別（芝 / ダート） */}
+            {/* コース種別（芝 / ダート・複数選択時はすべてへ正規化） */}
             <ChipRow label="コース">
               <FilterChip
                 compact
-                active={filters.surface === null}
-                onClick={() => onChange({ ...filters, surface: null })}
+                active={filters.surfaces.length === 0}
+                onClick={() => onChange({ ...filters, surfaces: [] })}
               >
                 すべて
               </FilterChip>
@@ -461,12 +749,15 @@ export function FilterPanel({
                 <FilterChip
                   key={opt.value}
                   compact
-                  active={filters.surface === opt.value}
+                  active={filters.surfaces.includes(opt.value)}
                   onClick={() =>
                     onChange({
                       ...filters,
-                      surface:
-                        filters.surface === opt.value ? null : opt.value,
+                      surfaces: toggleMultiOption(
+                        filters.surfaces,
+                        opt.value,
+                        ALL_SURFACE_VALUES,
+                      ),
                     })
                   }
                 >
@@ -475,12 +766,12 @@ export function FilterPanel({
               ))}
             </ChipRow>
 
-            {/* 距離帯 */}
+            {/* 距離帯（複数選択可） */}
             <ChipRow label="距離帯">
               <FilterChip
                 compact
-                active={filters.distanceBand === null}
-                onClick={() => onChange({ ...filters, distanceBand: null })}
+                active={filters.distanceBands.length === 0}
+                onClick={() => onChange({ ...filters, distanceBands: [] })}
               >
                 すべて
               </FilterChip>
@@ -488,12 +779,15 @@ export function FilterPanel({
                 <FilterChip
                   key={opt.value}
                   compact
-                  active={filters.distanceBand === opt.value}
+                  active={filters.distanceBands.includes(opt.value)}
                   onClick={() =>
                     onChange({
                       ...filters,
-                      distanceBand:
-                        filters.distanceBand === opt.value ? null : opt.value,
+                      distanceBands: toggleMultiOption(
+                        filters.distanceBands,
+                        opt.value,
+                        ALL_DISTANCE_VALUES,
+                      ),
                     })
                   }
                 >
@@ -503,81 +797,131 @@ export function FilterPanel({
             </ChipRow>
           </div>
 
-          {/* 枠順帯 */}
-          <div className="space-y-2 border-t border-slate-200/80 pt-2 dark:border-slate-800/80">
-          <ChipRow label="枠順帯">
-            {FRAME_OPTIONS.map((opt) => (
+          {/* 枠順帯 / 脚質 / 馬場 / 人気帯（全行 すべて＋複数選択可） */}
+          <div className="space-y-1.5 border-t border-slate-200/80 pt-2 dark:border-slate-800/80">
+            {/* 枠順帯 */}
+            <ChipRow label="枠順帯">
               <FilterChip
-                key={opt.value}
-                active={filters.frameBand === opt.value}
-                onClick={() =>
-                  onChange({
-                    ...filters,
-                    frameBand:
-                      filters.frameBand === opt.value ? null : opt.value,
-                  })
-                }
+                compact
+                active={filters.frameBands.length === 0}
+                onClick={() => onChange({ ...filters, frameBands: [] })}
               >
-                {opt.label}
+                すべて
               </FilterChip>
-            ))}
-          </ChipRow>
+              {FRAME_OPTIONS.map((opt) => (
+                <FilterChip
+                  key={opt.value}
+                  compact
+                  active={filters.frameBands.includes(opt.value)}
+                  onClick={() =>
+                    onChange({
+                      ...filters,
+                      frameBands: toggleMultiOption(
+                        filters.frameBands,
+                        opt.value,
+                        ALL_FRAME_VALUES,
+                      ),
+                    })
+                  }
+                >
+                  {opt.label}
+                </FilterChip>
+              ))}
+            </ChipRow>
 
-          {/* 脚質 */}
-          <ChipRow label="脚質">
-            {STYLE_OPTIONS.map((style) => (
+            {/* 脚質 */}
+            <ChipRow label="脚質">
               <FilterChip
-                key={style}
-                active={filters.runningStyle === style}
-                onClick={() =>
-                  onChange({
-                    ...filters,
-                    runningStyle:
-                      filters.runningStyle === style ? null : style,
-                  })
-                }
+                compact
+                active={filters.runningStyles.length === 0}
+                onClick={() => onChange({ ...filters, runningStyles: [] })}
               >
-                {style}
+                すべて
               </FilterChip>
-            ))}
-          </ChipRow>
+              {STYLE_OPTIONS.map((style) => (
+                <FilterChip
+                  key={style}
+                  compact
+                  active={filters.runningStyles.includes(style)}
+                  onClick={() =>
+                    onChange({
+                      ...filters,
+                      runningStyles: toggleMultiOption(
+                        filters.runningStyles,
+                        style,
+                        STYLE_OPTIONS,
+                      ),
+                    })
+                  }
+                >
+                  {style}
+                </FilterChip>
+              ))}
+            </ChipRow>
 
-          {/* 馬場状態 */}
-          <ChipRow label="馬場">
-            {TRACK_OPTIONS.map((opt) => (
+            {/* 馬場状態 */}
+            <ChipRow label="馬場">
               <FilterChip
-                key={opt.value}
-                active={filters.track === opt.value}
-                onClick={() =>
-                  onChange({
-                    ...filters,
-                    track: filters.track === opt.value ? null : opt.value,
-                  })
-                }
+                compact
+                active={filters.trackConditions.length === 0}
+                onClick={() => onChange({ ...filters, trackConditions: [] })}
               >
-                {opt.label}
+                すべて
               </FilterChip>
-            ))}
-          </ChipRow>
+              {TRACK_OPTIONS.map((opt) => (
+                <FilterChip
+                  key={opt.value}
+                  compact
+                  active={filters.trackConditions.includes(opt.value)}
+                  onClick={() =>
+                    onChange({
+                      ...filters,
+                      trackConditions: toggleMultiOption(
+                        filters.trackConditions,
+                        opt.value,
+                        ALL_TRACK_VALUES,
+                      ),
+                    })
+                  }
+                >
+                  {opt.label}
+                </FilterChip>
+              ))}
+            </ChipRow>
 
-          {/* 人気帯 */}
-          <ChipRow label="人気帯">
-            {POP_OPTIONS.map((opt) => (
+            {/* 人気帯 */}
+            <ChipRow label="人気帯">
               <FilterChip
-                key={opt.value}
-                active={filters.popularityBand === opt.value}
-                onClick={() =>
-                  onChange({
-                    ...filters,
-                    popularityBand:
-                      filters.popularityBand === opt.value ? null : opt.value,
-                  })
-                }
+                compact
+                active={filters.popularityBands.length === 0}
+                onClick={() => onChange({ ...filters, popularityBands: [] })}
               >
-                {opt.label}
+                すべて
               </FilterChip>
-            ))}
-          </ChipRow>
+              {POP_OPTIONS.map((opt) => (
+                <FilterChip
+                  key={opt.value}
+                  compact
+                  active={filters.popularityBands.includes(opt.value)}
+                  onClick={() =>
+                    onChange({
+                      ...filters,
+                      popularityBands: toggleMultiOption(
+                        filters.popularityBands,
+                        opt.value,
+                        ALL_POP_VALUES,
+                      ),
+                    })
+                  }
+                >
+                  {opt.label}
+                </FilterChip>
+              ))}
+            </ChipRow>
+
+            <p className="pt-0.5 text-[10px] text-slate-400 dark:text-slate-500">
+              ※ 各行は複数選択可（OR）・行をまたぐ条件はAND、全選択で「すべて」に戻ります
+            </p>
           </div>
         </div>
       )}

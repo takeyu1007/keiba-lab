@@ -14,7 +14,7 @@ interface RaceResultCardProps {
   isPinned: boolean;
   isTrayFull: boolean;
   onTogglePin: (id: number) => void;
-  onQuickSearch: (keyword: string) => void;
+  onQuickSearch: (type: 'horse' | 'jockey', name: string) => void;
 }
 
 export function RaceResultCard({
@@ -70,8 +70,8 @@ export function RaceResultCard({
 
           <button
             type="button"
-            onClick={() => onQuickSearch(result.horse_name)}
-            title={`${result.horse_name}で絞り込み検索`}
+            onClick={() => onQuickSearch('horse', result.horse_name)}
+            title={`${result.horse_name}を検索条件に追加`}
             className="group inline-flex min-w-0 items-center gap-1 text-left transition active:scale-[0.98]"
           >
             <span className="truncate text-[15px] font-bold leading-snug text-slate-900 underline decoration-slate-300 decoration-dotted underline-offset-3 group-hover:text-emerald-700 group-hover:decoration-emerald-500 group-active:text-emerald-700 dark:text-white dark:decoration-slate-600/90 dark:group-hover:text-emerald-300 dark:group-hover:decoration-emerald-400 dark:group-active:text-emerald-300">
@@ -109,8 +109,8 @@ export function RaceResultCard({
         {result.jockey ? (
           <button
             type="button"
-            onClick={() => onQuickSearch(result.jockey!)}
-            title={`${result.jockey}で絞り込み検索`}
+            onClick={() => onQuickSearch('jockey', result.jockey!)}
+            title={`${result.jockey}を検索条件に追加`}
             className="font-semibold text-slate-800 underline decoration-slate-300 decoration-dotted underline-offset-2 transition hover:text-emerald-700 hover:decoration-emerald-500 active:text-emerald-700 dark:font-medium dark:text-slate-100 dark:decoration-slate-600 dark:hover:text-emerald-300 dark:hover:decoration-emerald-400 dark:active:text-emerald-300"
           >
             {result.jockey}
