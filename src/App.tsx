@@ -26,6 +26,16 @@ import {
   type ResolvedTheme,
   type ThemePreference,
 } from './lib/theme';
+import {
+  analyzeCompareItemsWithGemini,
+  clearGeminiApiKey,
+  DEFAULT_GEMINI_MODEL,
+  loadGeminiConfig,
+  saveGeminiApiKey,
+  saveGeminiModel,
+  type FactAnalysisResult,
+  type GeminiConfig,
+} from './lib/gemini';
 import { AnalyzeTab } from './components/AnalyzeTab';
 import { CompareTab } from './components/CompareTab';
 import { SettingsTab } from './components/SettingsTab';
@@ -60,6 +70,16 @@ export function App() {
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() =>
     applyTheme(loadThemePreference()),
   );
+  const [geminiConfig, setGeminiConfig] = useState<GeminiConfig>(() =>
+    loadGeminiConfig(),
+  );
+
+  // タブ切り替えでもAI分析結果を保持するため App レベルで管理
+  const [aiUserFocus, setAiUserFocus] = useState('');
+  const [aiAnalyzing, setAiAnalyzing] = useState(false);
+  const [aiResult, setAiResult] = useState<FactAnalysisResult | null>(null);
+  const [aiAnalyzedIds, setAiAnalyzedIds] = useState<number[]>([]);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('analyze');
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTER_STATE);
@@ -195,6 +215,33 @@ export function App() {
     // engineTick に依存させてチャンク切替やリロード時にも追従する
   }, [compareIds, engineTick]);
 
+  const handleRunAiAnalysis = useCallback(async () => {
+    if (!geminiConfig.apiKey.trim() || compareItems.length === 0) return;
+
+    const targetIds = compareItems.map((i) => i.id);
+    setAiAnalyzing(true);
+    setAiError(null);
+
+    try {
+      const result = await analyzeCompareItemsWithGemini(
+        compareItems,
+        geminiConfig.apiKey,
+        geminiConfig.model,
+        aiUserFocus,
+      );
+      setAiResult(result);
+      setAiAnalyzedIds(targetIds);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'AIファクト整理の実行中にエラーが発生しました。';
+      setAiError(message);
+    } finally {
+      setAiAnalyzing(false);
+    }
+  }, [compareItems, geminiConfig.apiKey, geminiConfig.model, aiUserFocus]);
+
   const handleToggleCompare = useCallback(
     (id: number) => {
       setCompareIds((prev) => {
@@ -280,6 +327,41 @@ export function App() {
     [showToast],
   );
 
+  const handleSaveGeminiApiKey = useCallback(
+    (apiKey: string) => {
+      const trimmed = apiKey.trim();
+      saveGeminiApiKey(trimmed);
+      setGeminiConfig((prev) => ({ ...prev, apiKey: trimmed }));
+      showToast('Gemini APIキーを端末に保存しました');
+    },
+    [showToast],
+  );
+
+  const handleClearGeminiApiKey = useCallback(() => {
+    clearGeminiApiKey();
+    setGeminiConfig((prev) => ({ ...prev, apiKey: '' }));
+    showToast('Gemini APIキーを削除しました');
+  }, [showToast]);
+
+  const handleChangeGeminiModel = useCallback(
+    (model: string) => {
+      const nextModel = model.trim() || DEFAULT_GEMINI_MODEL;
+      saveGeminiModel(nextModel);
+      setGeminiConfig((prev) => ({ ...prev, model: nextModel }));
+      showToast(`使用モデルを「${nextModel}」に設定しました`);
+    },
+    [showToast],
+  );
+
+  const handleGoGeminiSettings = useCallback(() => {
+    setActiveTab('settings');
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById('gemini-settings')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, []);
+
   return (
     <div className="min-h-dvh bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {/* スマホ幅（〜440px）中央寄せシェル */}
@@ -340,9 +422,18 @@ export function App() {
               {activeTab === 'compare' && (
                 <CompareTab
                   items={compareItems}
+                  geminiConfig={geminiConfig}
+                  userFocus={aiUserFocus}
+                  analyzing={aiAnalyzing}
+                  analysisResult={aiResult}
+                  analyzedIds={aiAnalyzedIds}
+                  analysisError={aiError}
+                  onChangeUserFocus={setAiUserFocus}
+                  onRunAnalysis={() => void handleRunAiAnalysis()}
                   onRemove={handleRemoveCompare}
                   onClearAll={handleClearCompare}
                   onGoAnalyze={() => setActiveTab('analyze')}
+                  onGoSettings={handleGoGeminiSettings}
                 />
               )}
 
@@ -351,9 +442,13 @@ export function App() {
                   metadata={metadata}
                   themePreference={themePreference}
                   resolvedTheme={resolvedTheme}
+                  geminiConfig={geminiConfig}
                   reloading={reloading}
                   togglingChunkId={togglingChunkId}
                   onChangeTheme={handleChangeTheme}
+                  onSaveGeminiApiKey={handleSaveGeminiApiKey}
+                  onClearGeminiApiKey={handleClearGeminiApiKey}
+                  onChangeGeminiModel={handleChangeGeminiModel}
                   onReloadDb={() =>
                     void initDatabase({ isReload: true, bypassCache: false })
                   }

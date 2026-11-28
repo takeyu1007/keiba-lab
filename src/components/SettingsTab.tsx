@@ -1,27 +1,47 @@
+import { useState } from 'react';
 import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Database,
   ExternalLink,
   HardDrive,
+  HelpCircle,
+  Info,
   KeyRound,
   Layers,
+  Loader2,
   Moon,
   Palette,
+  PlugZap,
   RefreshCw,
+  Save,
   Settings,
   Sun,
   Trash2,
 } from 'lucide-react';
 import type { DbMetadata } from '../types/keiba';
 import type { ResolvedTheme, ThemePreference } from '../lib/theme';
+import {
+  DEFAULT_GEMINI_MODEL,
+  GEMINI_MODEL_PRESETS,
+  testGeminiConnection,
+  type GeminiConfig,
+} from '../lib/gemini';
 import { formatFileSize } from '../lib/format';
 
 interface SettingsTabProps {
   metadata: DbMetadata;
   themePreference: ThemePreference;
   resolvedTheme: ResolvedTheme;
+  geminiConfig: GeminiConfig;
   reloading: boolean;
   togglingChunkId: string | null;
   onChangeTheme: (pref: ThemePreference) => void;
+  onSaveGeminiApiKey: (apiKey: string) => void;
+  onClearGeminiApiKey: () => void;
+  onChangeGeminiModel: (model: string) => void;
   onReloadDb: () => void;
   onClearCacheAndReload: () => void;
   onToggleChunk: (chunkId: string, enabled: boolean) => void;
@@ -63,17 +83,47 @@ const EXTERNAL_LINKS = [
   },
 ];
 
+type ConnectionTestState =
+  | { status: 'idle' }
+  | { status: 'testing' }
+  | { status: 'success'; elapsedMs: number; model: string }
+  | { status: 'error'; message: string };
+
 export function SettingsTab({
   metadata,
   themePreference,
   resolvedTheme,
+  geminiConfig,
   reloading,
   togglingChunkId,
   onChangeTheme,
+  onSaveGeminiApiKey,
+  onClearGeminiApiKey,
+  onChangeGeminiModel,
   onReloadDb,
   onClearCacheAndReload,
   onToggleChunk,
 }: SettingsTabProps) {
+  const hasSavedKey = geminiConfig.apiKey.trim().length > 0;
+
+  // 保存済みキーは平文・初期値に出さず、新規入力／上書き入力専用とする
+  const [apiKeyInput, setApiKeyInput] = useState('');
+  const [keyEditorOpen, setKeyEditorOpen] = useState(false);
+
+  const isPresetModel = (modelId: string) =>
+    GEMINI_MODEL_PRESETS.some((p) => p.id === modelId);
+
+  const [useCustomModel, setUseCustomModel] = useState(
+    () => !isPresetModel(geminiConfig.model),
+  );
+  const [customModelInput, setCustomModelInput] = useState(() =>
+    isPresetModel(geminiConfig.model) ? '' : geminiConfig.model,
+  );
+  const [testState, setTestState] = useState<ConnectionTestState>({
+    status: 'idle',
+  });
+  const [guideOpen, setGuideOpen] = useState(false);
+
   const loadedChunks = metadata.chunks.filter((c) => c.loaded);
   const allFromCache =
     metadata.masterSource === 'indexeddb' &&
@@ -82,6 +132,76 @@ export function SettingsTab({
   const generatedLabel = metadata.generatedAt
     ? new Date(metadata.generatedAt).toLocaleString('ja-JP')
     : '-';
+
+  const effectiveModel = useCustomModel
+    ? customModelInput.trim() || geminiConfig.model || DEFAULT_GEMINI_MODEL
+    : geminiConfig.model;
+
+  const candidateKey = apiKeyInput.trim();
+
+  const handleSaveKeyClick = () => {
+    if (!candidateKey) return;
+    onSaveGeminiApiKey(candidateKey);
+    setApiKeyInput('');
+    setKeyEditorOpen(false);
+    setGuideOpen(false);
+    setTestState({ status: 'idle' });
+  };
+
+  const handleClearKeyClick = () => {
+    setApiKeyInput('');
+    setKeyEditorOpen(false);
+    setTestState({ status: 'idle' });
+    onClearGeminiApiKey();
+  };
+
+  const handleSelectPresetModel = (modelId: string) => {
+    setUseCustomModel(false);
+    setTestState({ status: 'idle' });
+    onChangeGeminiModel(modelId);
+  };
+
+  const handleSelectCustomModel = () => {
+    setUseCustomModel(true);
+    setTestState({ status: 'idle' });
+    if (!customModelInput && !isPresetModel(geminiConfig.model)) {
+      setCustomModelInput(geminiConfig.model);
+    }
+  };
+
+  const handleSaveCustomModel = () => {
+    const trimmed = customModelInput.trim();
+    if (!trimmed) return;
+    setTestState({ status: 'idle' });
+    onChangeGeminiModel(trimmed);
+  };
+
+  const handleRunConnectionTest = async () => {
+    const keyToTest = candidateKey || geminiConfig.apiKey;
+    if (!keyToTest) {
+      setTestState({
+        status: 'error',
+        message: '先に Gemini APIキーを入力または保存してください。',
+      });
+      return;
+    }
+
+    setTestState({ status: 'testing' });
+    try {
+      const result = await testGeminiConnection(keyToTest, effectiveModel);
+      setTestState({
+        status: 'success',
+        elapsedMs: result.elapsedMs,
+        model: result.model,
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : '接続テスト中に予期しないエラーが発生しました。';
+      setTestState({ status: 'error', message });
+    }
+  };
 
   return (
     <div className="flex flex-col pb-24">
@@ -158,6 +278,337 @@ export function SettingsTab({
             />
             <span>端末のテーマ設定に合わせる</span>
           </label>
+        </section>
+
+        {/* Gemini API 設定（Step 1-B） */}
+        <section
+          id="gemini-settings"
+          className="scroll-mt-16 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/80 dark:shadow-none"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-violet-50 text-violet-700 ring-1 ring-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-500/30">
+                <KeyRound className="h-4 w-4" />
+              </span>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Gemini API 設定
+              </h2>
+            </div>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                hasSavedKey
+                  ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30'
+                  : 'bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30'
+              }`}
+            >
+              {hasSavedKey ? '設定済み' : '未設定'}
+            </span>
+          </div>
+
+          {/* APIキー設定領域: 保存済み時は自動折りたたみ＆平文表示なし */}
+          {hasSavedKey ? (
+            <div className="mt-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 dark:border-emerald-500/35 dark:bg-emerald-500/10">
+                <div className="flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-200">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <span>APIキー設定済み</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setKeyEditorOpen((prev) => !prev)}
+                  aria-expanded={keyEditorOpen}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50 active:scale-95 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <span>キーを変更・削除</span>
+                  {keyEditorOpen ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              </div>
+
+              {keyEditorOpen && (
+                <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    セキュリティ保護のため現在のキーは表示されません。変更する場合は新しいキーを入力して上書きしてください。
+                  </p>
+                  <input
+                    type="password"
+                    value={apiKeyInput}
+                    onChange={(e) => {
+                      setApiKeyInput(e.target.value);
+                      setTestState({ status: 'idle' });
+                    }}
+                    placeholder="新しいAPIキー（AIza...）を入力"
+                    aria-label="新しいGemini APIキー"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 font-mono text-base text-slate-900 placeholder:font-sans placeholder:text-sm placeholder:text-slate-400 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSaveKeyClick}
+                      disabled={candidateKey.length === 0}
+                      className="flex h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-xs font-semibold text-white transition hover:bg-emerald-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      <span>上書き保存</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleClearKeyClick}
+                      className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 active:scale-[0.99] dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/15"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>キーを削除</span>
+                    </button>
+                  </div>
+
+                  <ApiKeyGuideAccordion
+                    open={guideOpen}
+                    onToggle={() => setGuideOpen((prev) => !prev)}
+                  />
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="mt-3 space-y-3">
+              <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                キーはこの端末のブラウザ内（
+                <code className="rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                  localStorage
+                </code>
+                ）のみに保存され、Google Gemini API へ直接通信します。
+              </p>
+
+              <div className="space-y-2">
+                <label
+                  htmlFor="gemini-api-key-input"
+                  className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                >
+                  Gemini APIキー
+                </label>
+                <input
+                  id="gemini-api-key-input"
+                  type="password"
+                  value={apiKeyInput}
+                  onChange={(e) => {
+                    setApiKeyInput(e.target.value);
+                    setTestState({ status: 'idle' });
+                  }}
+                  placeholder="AIzaSy..."
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 font-mono text-base text-slate-900 placeholder:font-sans placeholder:text-sm placeholder:text-slate-400 focus:border-violet-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-500/20 dark:border-slate-700 dark:bg-slate-950/90 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-950"
+                />
+
+                <button
+                  type="button"
+                  onClick={handleSaveKeyClick}
+                  disabled={candidateKey.length === 0}
+                  className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-xs font-semibold text-white transition hover:bg-emerald-700 active:scale-[0.99] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400 dark:disabled:bg-slate-800 dark:disabled:text-slate-500"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>APIキーを保存する</span>
+                </button>
+              </div>
+
+              <ApiKeyGuideAccordion
+                open={guideOpen}
+                onToggle={() => setGuideOpen((prev) => !prev)}
+              />
+            </div>
+          )}
+
+          {/* 使用モデル選択（縦並びラジオカード UI・ネイティブ select 廃止） */}
+          <div className="mt-4 space-y-2 border-t border-slate-200 pt-3.5 dark:border-slate-800">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                使用モデル
+              </span>
+              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-violet-300">
+                {geminiConfig.model}
+              </code>
+            </div>
+
+            <div
+              role="radiogroup"
+              aria-label="使用するGeminiモデル"
+              className="space-y-2"
+            >
+              {GEMINI_MODEL_PRESETS.map((preset) => {
+                const selected =
+                  !useCustomModel && geminiConfig.model === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => handleSelectPresetModel(preset.id)}
+                    className={`flex w-full items-start gap-2.5 rounded-xl border p-3 text-left transition active:scale-[0.99] ${
+                      selected
+                        ? 'border-violet-500 bg-violet-50/80 ring-1 ring-violet-500/30 dark:border-violet-400/70 dark:bg-violet-500/15 dark:ring-violet-400/20'
+                        : 'border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                        selected
+                          ? 'border-violet-600 dark:border-violet-400'
+                          : 'border-slate-400 dark:border-slate-600'
+                      }`}
+                    >
+                      {selected && (
+                        <span className="h-2 w-2 rounded-full bg-violet-600 dark:bg-violet-400" />
+                      )}
+                    </span>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100">
+                          {preset.id}
+                        </span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                            selected
+                              ? 'bg-violet-600/15 text-violet-800 dark:bg-violet-400/20 dark:text-violet-200'
+                              : 'bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                          }`}
+                        >
+                          {preset.tag}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        {preset.description}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+
+              {/* カスタムモデルID選択カード */}
+              <div
+                className={`rounded-xl border transition ${
+                  useCustomModel
+                    ? 'border-violet-500 bg-violet-50/80 ring-1 ring-violet-500/30 dark:border-violet-400/70 dark:bg-violet-500/15 dark:ring-violet-400/20'
+                    : 'border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-slate-700'
+                }`}
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={useCustomModel}
+                  onClick={handleSelectCustomModel}
+                  className="flex w-full items-start gap-2.5 p-3 text-left"
+                >
+                  <span
+                    className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                      useCustomModel
+                        ? 'border-violet-600 dark:border-violet-400'
+                        : 'border-slate-400 dark:border-slate-600'
+                    }`}
+                  >
+                    {useCustomModel && (
+                      <span className="h-2 w-2 rounded-full bg-violet-600 dark:bg-violet-400" />
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                      カスタムモデルIDを指定
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                      任意の Gemini モデルIDを直接入力して使用します
+                    </p>
+                  </div>
+                </button>
+
+                {useCustomModel && (
+                  <div className="flex items-center gap-1.5 px-3 pb-3">
+                    <input
+                      type="text"
+                      value={customModelInput}
+                      onChange={(e) => {
+                        setCustomModelInput(e.target.value);
+                        setTestState({ status: 'idle' });
+                      }}
+                      placeholder="例: gemini-2.5-flash"
+                      aria-label="カスタムモデルID"
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="h-10 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 font-mono text-base text-slate-900 placeholder:font-sans placeholder:text-xs placeholder:text-slate-400 focus:border-violet-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveCustomModel}
+                      disabled={customModelInput.trim().length === 0}
+                      className="h-10 shrink-0 rounded-xl bg-violet-600 px-3 text-xs font-semibold text-white transition hover:bg-violet-700 active:scale-95 disabled:opacity-50 dark:bg-violet-500 dark:text-slate-950 dark:hover:bg-violet-400"
+                    >
+                      適用
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* 疎通テスト */}
+          <div className="mt-3.5 space-y-2 border-t border-slate-200 pt-3.5 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => void handleRunConnectionTest()}
+              disabled={
+                testState.status === 'testing' ||
+                (candidateKey.length === 0 && !hasSavedKey)
+              }
+              className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-violet-300 bg-violet-50 text-xs font-semibold text-violet-800 transition hover:bg-violet-100 active:scale-[0.99] disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400 dark:border-violet-500/40 dark:bg-violet-500/15 dark:text-violet-200 dark:hover:bg-violet-500/20 dark:disabled:border-slate-800 dark:disabled:bg-slate-900 dark:disabled:text-slate-600"
+            >
+              {testState.status === 'testing' ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>接続テスト実行中...</span>
+                </>
+              ) : (
+                <>
+                  <PlugZap className="h-4 w-4" />
+                  <span>接続テスト（最小トークンで疎通確認）</span>
+                </>
+              )}
+            </button>
+
+            {testState.status === 'success' && (
+              <div
+                role="status"
+                className="flex items-start gap-2 rounded-xl border border-emerald-300 bg-emerald-50 p-2.5 text-xs text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200"
+              >
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <div className="min-w-0">
+                  <div className="font-bold">
+                    接続成功（{testState.elapsedMs}ms）
+                  </div>
+                  <div className="mt-0.5 text-[11px] opacity-90">
+                    モデル{' '}
+                    <code className="font-mono">{testState.model}</code>{' '}
+                    からの正常応答を確認しました。
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {testState.status === 'error' && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 p-2.5 text-xs text-rose-800 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-200"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                <div className="min-w-0 leading-relaxed">
+                  {testState.message}
+                </div>
+              </div>
+            )}
+          </div>
         </section>
 
         {/* DBステータス */}
@@ -397,31 +848,99 @@ export function SettingsTab({
             ))}
           </div>
         </section>
-
-        {/* Gemini APIキー設定（Step 1-B プレースホルダー） */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800/90 dark:bg-slate-900/50 dark:shadow-none">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                <KeyRound className="h-4 w-4" />
-              </span>
-              <h2 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                Gemini APIキー設定
-              </h2>
-            </div>
-            <span className="rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
-              Step 1-B で実装予定
-            </span>
-          </div>
-          <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-            次ステップ（Step 1-B）で、ご自身の Gemini API キーをブラウザの
-            <code className="mx-1 rounded bg-slate-100 px-1 py-0.5 text-[11px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-              localStorage
-            </code>
-            に安全に保存・疎通テストできる設定フォームを追加予定です。
-          </p>
-        </section>
       </div>
+    </div>
+  );
+}
+
+function ApiKeyGuideAccordion({
+  open,
+  onToggle,
+}: {
+  open: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-left text-xs font-semibold text-slate-700 ring-1 ring-slate-200/80 transition hover:bg-slate-100 dark:bg-slate-900/80 dark:text-slate-300 dark:ring-slate-800 dark:hover:bg-slate-900"
+      >
+        <span className="flex items-center gap-1.5">
+          <HelpCircle className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+          <span>APIキーの取得方法（無料・3ステップ）</span>
+        </span>
+        {open ? (
+          <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
+        ) : (
+          <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+        )}
+      </button>
+
+      {open && (
+        <div className="mt-2 space-y-2.5 rounded-xl border border-slate-200 bg-white p-3 text-[11px] leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-950/80 dark:text-slate-300">
+          <ol className="list-decimal space-y-2 pl-4">
+            <li>
+              下のリンクから{' '}
+              <strong className="text-slate-900 dark:text-white">
+                Google AI Studio
+              </strong>{' '}
+              を開き、お持ちのGoogleアカウントでログインします。
+            </li>
+            <li>
+              メニューの「Get API key」→「APIキーを作成（Create API
+              key）」をタップします。作成後、APIキー一覧画面で該当キーの
+              <strong className="text-slate-900 dark:text-white">
+                「請求階層」列が『無料枠』（「お支払い情報を設定」と表示された状態）
+              </strong>
+              になっていることを必ず確認してください。
+              <span className="mt-0.5 block font-semibold text-amber-800 dark:text-amber-300">
+                ※「お支払い情報を設定」は押さないでください（請求先アカウントを紐づけると従量課金『Tier 1』へ切り替わります）。
+              </span>
+            </li>
+            <li>
+              「無料枠」であることを確認したら、発行された{' '}
+              <code className="font-mono">AIza...</code>{' '}
+              の文字列をコピーし、上の入力欄に貼り付けて保存します。
+            </li>
+          </ol>
+
+          {/* 誤課金（Tier 1）防止の注意事項メモ */}
+          <div className="rounded-lg border border-amber-200/90 bg-amber-50/70 p-2.5 text-[11px] leading-relaxed text-slate-700 dark:border-amber-500/30 dark:bg-amber-950/25 dark:text-slate-300">
+            <div className="mb-1 flex items-center gap-1.5 font-bold text-amber-900 dark:text-amber-200">
+              <Info className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>無料枠でのご利用に関する注意</span>
+            </div>
+            <ul className="space-y-1.5 pl-1">
+              <li>
+                <strong className="text-slate-900 dark:text-slate-100">
+                  完全無料で使う場合：
+                </strong>
+                請求先アカウントを紐づけなければ一切課金されません。1日・1分あたりの上限回数に達した場合は一時的にエラーになるだけで、自動的に料金が発生することはありません。
+              </li>
+              <li>
+                <strong className="text-slate-900 dark:text-slate-100">
+                  すでに他の用途でGoogle Cloudの課金設定がある方：
+                </strong>
+                新規プロジェクト作成時に請求先が紐づいて「Tier
+                1（有料枠）」になる場合があるため、一覧画面の「請求階層」を確認し、必要に応じて請求先の紐づけを解除してください。
+              </li>
+            </ul>
+          </div>
+
+          <a
+            href="https://aistudio.google.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50/50 px-3 text-xs font-semibold text-sky-700 transition hover:bg-sky-50 dark:border-sky-500/40 dark:bg-slate-900 dark:text-sky-300 dark:hover:bg-slate-800"
+          >
+            <span>Google AI Studio を開く</span>
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        </div>
+      )}
     </div>
   );
 }
