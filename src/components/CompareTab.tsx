@@ -18,7 +18,7 @@ import { MAX_COMPARE_ITEMS } from '../lib/storage';
 
 interface CompareTabProps {
   items: RaceResult[];
-  onRemove: (id: string) => void;
+  onRemove: (id: number) => void;
   onClearAll: () => void;
   onGoAnalyze: () => void;
 }

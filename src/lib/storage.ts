@@ -1,21 +1,22 @@
-const COMPARE_IDS_KEY = 'keibalab.compareIds.v1';
+const COMPARE_IDS_KEY = 'keibalab.compareIds.v2';
 export const MAX_COMPARE_ITEMS = 5;
 
-export function loadCompareIds(): string[] {
+export function loadCompareIds(): number[] {
   try {
     const raw = window.localStorage.getItem(COMPARE_IDS_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     return parsed
-      .filter((v): v is string => typeof v === 'string' && v.length > 0)
+      .map((v) => Number(v))
+      .filter((n) => Number.isSafeInteger(n) && n > 0)
       .slice(0, MAX_COMPARE_ITEMS);
   } catch {
     return [];
   }
 }
 
-export function saveCompareIds(ids: string[]): void {
+export function saveCompareIds(ids: number[]): void {
   try {
     window.localStorage.setItem(
       COMPARE_IDS_KEY,

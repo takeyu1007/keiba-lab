@@ -12,7 +12,7 @@ interface RaceResultCardProps {
   result: RaceResult;
   isPinned: boolean;
   isTrayFull: boolean;
-  onTogglePin: (id: string) => void;
+  onTogglePin: (id: number) => void;
 }
 
 export function RaceResultCard({

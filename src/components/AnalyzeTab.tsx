@@ -1,10 +1,11 @@
-import { ArrowUpDown, RotateCcw } from 'lucide-react';
+import { ArrowUpDown, ChevronDown, RotateCcw } from 'lucide-react';
 import type {
   AggregateStats,
   FilterState,
   RaceResult,
   SortKey,
 } from '../types/keiba';
+import { PAGE_SIZE } from '../lib/db';
 import { MAX_COMPARE_ITEMS } from '../lib/storage';
 import { SummaryBar } from './SummaryBar';
 import { FilterPanel } from './FilterPanel';
@@ -17,10 +18,12 @@ interface AnalyzeTabProps {
   availableYears: number[];
   filters: FilterState;
   activeFilterCount: number;
-  compareIds: string[];
+  compareIds: number[];
+  hasMore: boolean;
+  onLoadMore: () => void;
   onChangeFilters: (next: FilterState) => void;
   onResetFilters: () => void;
-  onToggleCompare: (id: string) => void;
+  onToggleCompare: (id: number) => void;
 }
 
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
@@ -38,12 +41,15 @@ export function AnalyzeTab({
   filters,
   activeFilterCount,
   compareIds,
+  hasMore,
+  onLoadMore,
   onChangeFilters,
   onResetFilters,
   onToggleCompare,
 }: AnalyzeTabProps) {
   const compareSet = new Set(compareIds);
   const isTrayFull = compareIds.length >= MAX_COMPARE_ITEMS;
+  const remaining = Math.max(0, stats.total - results.length);
 
   return (
     <div className="flex flex-col pb-24">
@@ -64,7 +70,9 @@ export function AnalyzeTab({
       {/* 並び替え・件数ヘッダー */}
       <div className="flex items-center justify-between gap-2 px-3 py-2">
         <span className="text-xs font-medium text-slate-400 tabular-nums">
-          表示: <strong className="text-slate-100">{results.length}</strong>件
+          表示:{' '}
+          <strong className="text-slate-100">{results.length}</strong> /{' '}
+          {stats.total}件
         </span>
 
         <label className="inline-flex items-center gap-1.5 text-xs text-slate-400">
@@ -89,7 +97,7 @@ export function AnalyzeTab({
         </label>
       </div>
 
-      {/* レース結果カードリスト */}
+      {/* レース結果カードリスト（LIMIT 50 ページング描画） */}
       <div className="space-y-2.5 px-3">
         {results.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 px-4 py-10 text-center">
@@ -109,15 +117,35 @@ export function AnalyzeTab({
             </button>
           </div>
         ) : (
-          results.map((item) => (
-            <RaceResultCard
-              key={item.id}
-              result={item}
-              isPinned={compareSet.has(item.id)}
-              isTrayFull={isTrayFull}
-              onTogglePin={onToggleCompare}
-            />
-          ))
+          <>
+            {results.map((item) => (
+              <RaceResultCard
+                key={item.id}
+                result={item}
+                isPinned={compareSet.has(item.id)}
+                isTrayFull={isTrayFull}
+                onTogglePin={onToggleCompare}
+              />
+            ))}
+
+            {hasMore ? (
+              <button
+                type="button"
+                onClick={onLoadMore}
+                className="flex h-12 w-full items-center justify-center gap-1.5 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 text-xs font-bold text-emerald-200 transition hover:bg-emerald-500/20 active:scale-[0.99] tabular-nums"
+              >
+                <ChevronDown className="h-4 w-4" />
+                <span>
+                  さらに読み込む（次の{Math.min(PAGE_SIZE, remaining)}件 / 残り
+                  {remaining}件）
+                </span>
+              </button>
+            ) : (
+              <p className="py-2 text-center text-[11px] text-slate-500 tabular-nums">
+                全 {stats.total} 件を表示しました
+              </p>
+            )}
+          </>
         )}
       </div>
     </div>

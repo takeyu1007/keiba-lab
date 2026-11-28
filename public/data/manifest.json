@@ -1,0 +1,25 @@
+{
+  "version": "2025-8965d407",
+  "generatedAt": "2026-11-28T02:47:10Z",
+  "master": {
+    "file": "data/master.sqlite",
+    "sizeBytes": 28672,
+    "counts": {
+      "races": 1,
+      "horses": 120,
+      "jockeys": 74
+    }
+  },
+  "chunks": [
+    {
+      "id": "japancup_2016_2025",
+      "label": "ジャパンカップ（2016〜2025）",
+      "file": "data/chunks/japancup_2016_2025.sqlite",
+      "yearFrom": 2016,
+      "yearTo": 2025,
+      "records": 164,
+      "sizeBytes": 45056,
+      "defaultLoad": true
+    }
+  ]
+}

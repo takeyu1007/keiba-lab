@@ -1,8 +1,9 @@
 export type TrackCondition = '良' | '稍重' | '重' | '不良';
 export type RunningStyle = '逃げ' | '先行' | '差し' | '追込';
+export type CacheLoadSource = 'indexeddb' | 'network';
 
 export interface RaceResult {
-  id: string;
+  id: number;
   race_date: string;
   race_year: number;
   race_name: string;
@@ -64,7 +65,54 @@ export interface AggregateStats {
   winRoi: number;
 }
 
+export interface ManifestMasterInfo {
+  file: string;
+  sizeBytes: number;
+  counts?: {
+    races: number;
+    horses: number;
+    jockeys: number;
+  };
+}
+
+export interface ManifestChunkInfo {
+  id: string;
+  label: string;
+  file: string;
+  yearFrom: number;
+  yearTo: number;
+  records: number;
+  sizeBytes: number;
+  defaultLoad: boolean;
+}
+
+export interface DataManifest {
+  version: string;
+  generatedAt: string;
+  master: ManifestMasterInfo;
+  chunks: ManifestChunkInfo[];
+}
+
+export interface ChunkRuntimeStatus {
+  info: ManifestChunkInfo;
+  loaded: boolean;
+  source: CacheLoadSource | null;
+}
+
+export interface CacheStats {
+  supported: boolean;
+  entryCount: number;
+  totalBytes: number;
+  versions: string[];
+}
+
 export interface DbMetadata {
+  version: string;
+  generatedAt: string;
+  masterFile: string;
+  masterSource: CacheLoadSource;
+  masterSizeBytes: number;
+  totalLoadedBytes: number;
   totalRecords: number;
   editionCount: number;
   raceNames: string[];
@@ -73,9 +121,8 @@ export interface DbMetadata {
   minDate: string;
   maxDate: string;
   years: number[];
-  fileSizeBytes: number;
-  lastModified: string | null;
-  sourceUrl: string;
+  chunks: ChunkRuntimeStatus[];
+  cacheStats: CacheStats;
 }
 
 export type ActiveTab = 'analyze' | 'compare' | 'settings';

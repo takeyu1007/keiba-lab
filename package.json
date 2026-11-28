@@ -8,8 +8,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "sync:wasm": "node -e \"const fs=require('fs');fs.mkdirSync('public',{recursive:true});fs.copyFileSync('node_modules/sql.js/dist/sql-wasm.wasm','public/sql-wasm.wasm');\"",
-    "gen:db": "python3 scripts/generate_sample_db.py",
-    "import:db": "python3 scripts/import_csv_to_db.py"
+    "build:db": "python3 scripts/build_db.py",
+    "gen:sample-csv": "python3 scripts/generate_sample_csv.py"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",
