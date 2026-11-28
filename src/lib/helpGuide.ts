@@ -4,6 +4,7 @@ export type HelpTopicId =
   | 'overview'
   | 'summary'
   | 'search_filter'
+  | 'profile'
   | 'batch_match'
   | 'user_data'
   | 'trends_ai'
@@ -19,6 +20,7 @@ export interface HelpJumpTarget {
   openHistory?: boolean;
   openHorseMemos?: boolean;
   openBackupSettings?: boolean;
+  openReleaseNotes?: boolean;
   label: string;
 }
 
@@ -129,6 +131,13 @@ export const SITEMAP_GROUPS: readonly SitemapTabGroup[] = [
         jumpTarget: { tab: 'analyze', subView: 'list', label: '検索を開く' },
       },
       {
+        title: '馬・騎手プロフィールモーダル',
+        summary:
+          '馬名・騎手名タップで通算G1成績、条件別適性（競馬場・距離・馬場・脚質・枠順）、全出走履歴・馬メモを1画面で深掘り。',
+        helpTopic: 'profile',
+        jumpTarget: { tab: 'analyze', subView: 'list', label: '馬一覧を開く' },
+      },
+      {
         title: '出馬表バッチ照合＆週末予想ボード',
         summary:
           'JRA・netkeiba の出馬表コピペから過去G1出走馬・騎手成績を一括照合。そのまま印（◎○▲△☆消）・予想メモ・期待値EV計算の週末ボードを作成・自動保存できます。',
@@ -219,11 +228,21 @@ export const SITEMAP_GROUPS: readonly SitemapTabGroup[] = [
         },
       },
       {
-        title: 'ご意見・要望 / テーマ / Gemini API / DB管理',
+        title: 'ご意見・要望 / テーマ / Gemini API / オフラインPWA・DB',
         summary:
-          '匿名フィードバック送信、ライト/ダーク切替、無料枠APIキー設定、チャンクON/OFF・キャッシュ更新。',
+          '匿名フィードバック、ライト/ダーク切替、無料枠APIキー設定、完全オフラインPWA（Service Worker）とチャンク管理。',
         helpTopic: 'settings_db',
         jumpTarget: { tab: 'settings', label: '設定を開く' },
+      },
+      {
+        title: 'リリースノート（更新履歴）',
+        summary:
+          '新機能・UI改善・収録データ更新などのアップデート履歴を設定タブ内から一覧で確認できます。',
+        jumpTarget: {
+          tab: 'settings',
+          openReleaseNotes: true,
+          label: '更新履歴を開く',
+        },
       },
     ],
   },
@@ -290,8 +309,34 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
         example: '例：脚質「逃げ」＋「差し」× 人気帯「1〜3人気」＋「4〜9人気」',
       },
       {
-        heading: 'レース切替ピッカーとカードタップ検索',
-        body: 'ヘッダー左上の「全24レース ▾」から個別G1へ1タップ切替（URLの #race= にも連動）。結果カード内の馬名・騎手名タップでもチップに追加できます。',
+        heading: 'レース切替ピッカーとプロフィール連携',
+        body: 'ヘッダー左上の「全24レース ▾」から個別G1へ1タップ切替（URLの #race= にも連動）。カード内の馬名・騎手名タップでプロフィールを開き、そこから1タップで検索フィルタに追加できます。',
+      },
+    ],
+  },
+  profile: {
+    id: 'profile',
+    shortTitle: 'プロフィール',
+    title: '馬・騎手プロフィールモーダルの見方',
+    subtitle: '現在の検索条件や予想ボードを保ったまま通算実績を深掘り',
+    badge: 'プロフィール',
+    jumpTarget: { tab: 'analyze', subView: 'list', label: '馬一覧を開く' },
+    points: [
+      {
+        heading: 'どこからでも1タップで開ける導線',
+        body: '馬一覧カードの馬名・騎手名、傾向集計の「騎手別成績 TOP10」や開催年表、比較テーブル、週末予想ボードの各行からプロフィールを開けます。モーダルを閉じれば直前の検索状態や予想ボードへそのまま戻れます。',
+      },
+      {
+        heading: '通算G1成績 ＆ 条件別適性ミニ集計',
+        body: '収録DB内の通算着度数・勝率・連対率・複勝率・単勝回収率・最高着順に加え、競馬場別・距離帯別・馬場状態別・脚質別（騎手は枠順帯別も）の適性をタブ切替で確認できます（3戦以上かつ複勝率40%超または単勝回収率100%超を緑強調）。',
+      },
+      {
+        heading: '全出走履歴からの馬⇔騎手クロス遷移',
+        body: '開催日降順で過去の出走履歴を一覧表示します。各履歴に表示される騎手名（または騎乗馬名）をタップすると、そのまま相手のプロフィールへシームレスに移動できます。',
+      },
+      {
+        heading: '馬メモ編集・比較追加・検索フィルタ適用',
+        body: '馬プロフィールでは永続「馬メモ（タグ＋本文）」の閲覧・編集と最新G1レコードの「比較に追加」がその場で完結します。最下部ボタンから1タップでその馬・騎手を検索フィルタへ適用することも可能です。',
       },
     ],
   },
@@ -445,8 +490,12 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
         body: 'APIキーはあなたの端末ブラウザ内（localStorage）だけに保存され、Google Gemini API へ直接送信されます。設定タブ内に実際の無料枠確認画面を含む全11画面の画像付き取得ガイドを用意しています。',
       },
       {
-        heading: 'SQLite チャンク分割とキャッシュ',
-        body: 'データは軽量な SQLite ファイルに分割配信され、一度読み込むとブラウザの IndexedDB にキャッシュされます。次回以降は更新があったファイルだけ差分取得します。',
+        heading: '完全オフライン PWA（Service Worker）と SQLite キャッシュ',
+        body: 'SQLite データは IndexedDB に、アプリ本体（HTML・JS・CSS・WASM・画像ガイド）は Service Worker にキャッシュされます。一度開いておけば、競馬場の弱電波や機内モードでもホーム画面から即起動して検索・プロフィール閲覧・予想ボード編集が可能です（新バージョン配信時は画面上部に更新案内が表示されます）。',
+      },
+      {
+        heading: 'リリースノート（更新履歴）',
+        body: '設定タブ上部の「リリースノート」タブから、機能追加・データ更新・不具合修正の履歴と現在のアプリ／DBバージョンを確認できます。',
       },
       {
         heading: 'ご意見・要望フォーム',
@@ -485,6 +534,7 @@ export const HELP_TOPIC_ORDER: readonly HelpTopicId[] = [
   'overview',
   'summary',
   'search_filter',
+  'profile',
   'batch_match',
   'user_data',
   'trends_ai',

@@ -1,7 +1,7 @@
 import { Compass, ExternalLink, MessageSquarePlus } from 'lucide-react';
 import type { FeedbackCategory } from '../lib/feedback';
 import type { HelpTopicId } from '../lib/helpGuide';
-import { HelpIconButton } from './HelpGuideModal';
+import { HelpIconButton } from './HelpIconButton';
 
 interface LinkItem {
   title: string;

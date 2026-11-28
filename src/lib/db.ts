@@ -10,6 +10,7 @@ import type {
   CacheLoadSource,
   DataManifest,
   DbMetadata,
+  EntityProfileData,
   FilterState,
   GradeRaceCount,
   MacroTrendData,
@@ -121,6 +122,55 @@ const EMPTY_RESULTS_VIEW_SQL = `
   WHERE 0;
 `;
 
+const CACHED_MANIFEST_KEY = 'keibalab_v1_cached_manifest';
+
+function loadFallbackManifest(): DataManifest | null {
+  try {
+    const raw = window.localStorage.getItem(CACHED_MANIFEST_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as DataManifest;
+    if (parsed?.master?.file && Array.isArray(parsed?.chunks)) {
+      return parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function saveFallbackManifest(manifest: DataManifest): void {
+  try {
+    window.localStorage.setItem(CACHED_MANIFEST_KEY, JSON.stringify(manifest));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+async function fetchManifestWithOfflineFallback(
+  manifestUrl: string,
+): Promise<DataManifest> {
+  try {
+    const res = await fetch(manifestUrl, { cache: 'no-cache' });
+    if (!res.ok) {
+      throw new Error(
+        `マニフェストの読み込みに失敗しました (${res.status}): ${manifestUrl}`,
+      );
+    }
+    const manifest = (await res.json()) as DataManifest;
+    if (!manifest.master?.file || !Array.isArray(manifest.chunks)) {
+      throw new Error('manifest.json の形式が不正です');
+    }
+    saveFallbackManifest(manifest);
+    return manifest;
+  } catch (err) {
+    const fallback = loadFallbackManifest();
+    if (fallback) {
+      return fallback;
+    }
+    throw err;
+  }
+}
+
 export class KeibaDatabaseEngine {
   private sql: SqlJsStatic;
   private mainDb: Database;
@@ -156,22 +206,11 @@ export class KeibaDatabaseEngine {
     const wasmUrl = resolveAssetUrl('sql-wasm.wasm');
     const manifestUrl = resolveAssetUrl('data/manifest.json');
 
-    // 起動時は軽量の manifest.json と WASM のみ取得
-    const [sql, manifestRes] = await Promise.all([
+    // 起動時は軽量の manifest.json と WASM のみ取得（オフライン時はキャッシュへ自動フォールバック）
+    const [sql, manifest] = await Promise.all([
       initSqlJs({ locateFile: () => wasmUrl }),
-      fetch(manifestUrl, { cache: 'no-cache' }),
+      fetchManifestWithOfflineFallback(manifestUrl),
     ]);
-
-    if (!manifestRes.ok) {
-      throw new Error(
-        `マニフェストの読み込みに失敗しました (${manifestRes.status}): ${manifestUrl}`,
-      );
-    }
-
-    const manifest = (await manifestRes.json()) as DataManifest;
-    if (!manifest.master?.file || !Array.isArray(manifest.chunks)) {
-      throw new Error('manifest.json の形式が不正です');
-    }
 
     const masterCacheKeyVersion = manifest.master.hash || manifest.version;
     const masterLoaded = await loadBinaryWithCache(
@@ -1580,6 +1619,245 @@ export class KeibaDatabaseEngine {
     return jockeyIds
       .map((jid) => byJockey.get(jid))
       .filter((item): item is BatchJockeySummary => Boolean(item));
+  }
+
+  /**
+   * 馬・騎手プロフィールモーダル用：収録DB内の通算成績・条件別適性・全出走履歴を一括取得
+   */
+  queryEntityProfile(
+    type: 'horse' | 'jockey',
+    name: string,
+    id?: number,
+  ): EntityProfileData {
+    let resolvedId: number | null = typeof id === 'number' ? id : null;
+    let resolvedName = name.trim();
+
+    if (resolvedId === null && resolvedName) {
+      const lookupSql =
+        type === 'horse'
+          ? 'SELECT horse_id AS id, horse_name AS name FROM master.master_horses WHERE horse_name = ? LIMIT 1;'
+          : 'SELECT jockey_id AS id, jockey_name AS name FROM master.master_jockeys WHERE jockey_name = ? LIMIT 1;';
+      const stmt = this.mainDb.prepare(lookupSql);
+      try {
+        stmt.bind([resolvedName]);
+        if (stmt.step()) {
+          const obj = stmt.getAsObject();
+          resolvedId = Number(obj.id);
+          resolvedName = String(obj.name);
+        }
+      } finally {
+        stmt.free();
+      }
+    }
+
+    const history: RaceResult[] = [];
+    if (resolvedId !== null) {
+      const col = type === 'horse' ? 'r.horse_id' : 'r.jockey_id';
+      const sql = `
+        SELECT
+          r.id,
+          r.race_id,
+          r.race_date,
+          r.race_year,
+          mr.race_name,
+          r.grade,
+          r.place,
+          r.surface,
+          r.distance,
+          r.turn,
+          r.track_condition,
+          r.weather,
+          r.frame_no,
+          r.horse_no,
+          mh.horse_name,
+          r.sex,
+          r.age,
+          mj.jockey_name,
+          r.weight_carried,
+          r.horse_weight,
+          r.weight_diff,
+          r.finish_order,
+          r.finish_time,
+          r.last_3f,
+          r.last_3f_rank,
+          r.passing_order_code,
+          r.running_style,
+          r.popularity,
+          r.odds
+        FROM all_race_results r
+        JOIN master.master_races mr ON r.race_name_id = mr.race_name_id
+        JOIN master.master_horses mh ON r.horse_id = mh.horse_id
+        LEFT JOIN master.master_jockeys mj ON r.jockey_id = mj.jockey_id
+        WHERE ${col} = ?
+        ORDER BY r.race_date DESC, r.id DESC;
+      `;
+
+      const stmt = this.mainDb.prepare(sql);
+      try {
+        stmt.bind([resolvedId]);
+        while (stmt.step()) {
+          history.push(mapRowToRaceResult(stmt.getAsObject()));
+        }
+      } finally {
+        stmt.free();
+      }
+    }
+
+    type Acc = {
+      total: number;
+      wins: number;
+      seconds: number;
+      thirds: number;
+      others: number;
+      winOddsSum: number;
+    };
+    const emptyAcc = (): Acc => ({
+      total: 0,
+      wins: 0,
+      seconds: 0,
+      thirds: 0,
+      others: 0,
+      winOddsSum: 0,
+    });
+    const addToAcc = (acc: Acc, r: RaceResult) => {
+      acc.total += 1;
+      if (r.finish_order === 1) {
+        acc.wins += 1;
+        acc.winOddsSum += r.odds ?? 0;
+      } else if (r.finish_order === 2) {
+        acc.seconds += 1;
+      } else if (r.finish_order === 3) {
+        acc.thirds += 1;
+      } else {
+        acc.others += 1;
+      }
+    };
+    const accToBucket = (key: string, label: string, acc: Acc): TrendBucketRow => {
+      const places2 = acc.wins + acc.seconds;
+      const shows3 = places2 + acc.thirds;
+      return {
+        key,
+        label,
+        total: acc.total,
+        wins: acc.wins,
+        seconds: acc.seconds,
+        thirds: acc.thirds,
+        others: acc.others,
+        winRate: acc.total > 0 ? (acc.wins / acc.total) * 100 : 0,
+        placeRate: acc.total > 0 ? (places2 / acc.total) * 100 : 0,
+        showRate: acc.total > 0 ? (shows3 / acc.total) * 100 : 0,
+        winRoi: acc.total > 0 ? (acc.winOddsSum / acc.total) * 100 : 0,
+      };
+    };
+
+    const overall = emptyAcc();
+    let bestFinish: number | null = null;
+    const placeMap = new Map<string, Acc>();
+    const distMap = new Map<string, Acc>();
+    const trackMap = new Map<string, Acc>();
+    const styleMap = new Map<string, Acc>();
+    const frameMap = new Map<string, Acc>();
+
+    const bump = (map: Map<string, Acc>, key: string, r: RaceResult) => {
+      let acc = map.get(key);
+      if (!acc) {
+        acc = emptyAcc();
+        map.set(key, acc);
+      }
+      addToAcc(acc, r);
+    };
+
+    for (const r of history) {
+      addToAcc(overall, r);
+      if (r.finish_order < 99) {
+        if (bestFinish === null || r.finish_order < bestFinish) {
+          bestFinish = r.finish_order;
+        }
+      }
+      if (r.place) bump(placeMap, r.place, r);
+
+      const distKey =
+        r.distance <= 1400
+          ? 'sprint'
+          : r.distance <= 1800
+            ? 'mile'
+            : r.distance <= 2200
+              ? 'middle'
+              : 'long';
+      bump(distMap, distKey, r);
+
+      if (r.track_condition) bump(trackMap, r.track_condition, r);
+      if (r.running_style) bump(styleMap, r.running_style, r);
+
+      if (r.frame_no >= 1 && r.frame_no <= 8) {
+        const fKey =
+          r.frame_no <= 3 ? 'inner' : r.frame_no <= 6 ? 'middle' : 'outer';
+        bump(frameMap, fKey, r);
+      }
+    }
+
+    const byPlace: TrendBucketRow[] = Array.from(placeMap.entries())
+      .sort((a, b) => b[1].total - a[1].total || b[1].wins - a[1].wins)
+      .map(([place, acc]) => accToBucket(`place_${place}`, place, acc));
+
+    const distOrder: Array<[string, string]> = [
+      ['sprint', '短距離(〜1400m)'],
+      ['mile', 'マイル(1401〜1800m)'],
+      ['middle', '中距離(1801〜2200m)'],
+      ['long', '長距離(2201m〜)'],
+    ];
+    const byDistanceBand: TrendBucketRow[] = distOrder
+      .filter(([k]) => distMap.has(k))
+      .map(([k, label]) => accToBucket(k, label, distMap.get(k)!));
+
+    const trackOrder = ['良', '稍重', '重', '不良'];
+    const byTrackCondition: TrendBucketRow[] = trackOrder
+      .filter((k) => trackMap.has(k))
+      .map((k) => accToBucket(`track_${k}`, k, trackMap.get(k)!));
+
+    const styleOrder = ['逃げ', '先行', '差し', '追込'];
+    const byRunningStyle: TrendBucketRow[] = styleOrder
+      .filter((k) => styleMap.has(k))
+      .map((k) => accToBucket(`style_${k}`, k, styleMap.get(k)!));
+
+    const frameOrder: Array<[string, string]> = [
+      ['inner', '内枠 1〜3'],
+      ['middle', '中枠 4〜6'],
+      ['outer', '外枠 7〜8'],
+    ];
+    const byFrameBand: TrendBucketRow[] = frameOrder
+      .filter(([k]) => frameMap.has(k))
+      .map(([k, label]) => accToBucket(`frame_${k}`, label, frameMap.get(k)!));
+
+    const places2 = overall.wins + overall.seconds;
+    const shows3 = places2 + overall.thirds;
+
+    return {
+      type,
+      id: resolvedId,
+      name: resolvedName,
+      summary: {
+        total: overall.total,
+        wins: overall.wins,
+        seconds: overall.seconds,
+        thirds: overall.thirds,
+        others: overall.others,
+        places2,
+        shows3,
+        winRate: overall.total > 0 ? (overall.wins / overall.total) * 100 : 0,
+        placeRate: overall.total > 0 ? (places2 / overall.total) * 100 : 0,
+        showRate: overall.total > 0 ? (shows3 / overall.total) * 100 : 0,
+        winRoi:
+          overall.total > 0 ? (overall.winOddsSum / overall.total) * 100 : 0,
+        bestFinish,
+      },
+      byPlace,
+      byDistanceBand,
+      byTrackCondition,
+      byRunningStyle,
+      byFrameBand,
+      history,
+    };
   }
 
   close(): void {

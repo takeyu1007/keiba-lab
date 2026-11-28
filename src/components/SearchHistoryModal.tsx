@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { Clock, Pin, Star, Trash2, X } from 'lucide-react';
 import type { SearchPreset, SearchSnapshot } from '../lib/userStore';
 import type { HelpTopicId } from '../lib/helpGuide';
-import { HelpIconButton } from './HelpGuideModal';
-import { DataLossNoticeBox } from './HorseMemoModal';
+import { HelpIconButton } from './HelpIconButton';
+import { DataLossNoticeBox } from './DataLossNoticeBox';
 
 interface SearchHistoryModalProps {
   open: boolean;

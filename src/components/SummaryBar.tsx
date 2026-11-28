@@ -3,7 +3,7 @@ import type { AggregateStats } from '../types/keiba';
 import type { FeedbackCategory } from '../lib/feedback';
 import type { HelpTopicId } from '../lib/helpGuide';
 import { formatPercent } from '../lib/format';
-import { HelpIconButton } from './HelpGuideModal';
+import { HelpIconButton } from './HelpIconButton';
 
 interface SummaryBarProps {
   stats: AggregateStats;

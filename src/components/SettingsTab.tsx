@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
@@ -32,10 +32,13 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   StickyNote,
   Sun,
   Trash2,
   Upload,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import type { DbMetadata } from '../types/keiba';
 import type { ResolvedTheme, ThemePreference } from '../lib/theme';
@@ -65,9 +68,20 @@ import {
   loadEncryptedCloudBackup,
   saveEncryptedCloudBackup,
 } from '../lib/cryptoSync';
-import { ApiKeyGuideModal } from './ApiKeyGuideModal';
-import { HelpIconButton } from './HelpGuideModal';
-import { DataLossNoticeBox } from './HorseMemoModal';
+import type { PwaRuntimeStatus } from '../lib/pwa';
+import {
+  APP_VERSION,
+  RELEASE_NOTES,
+  type ReleaseChangeTag,
+} from '../lib/releaseNotes';
+import { HelpIconButton } from './HelpIconButton';
+import { DataLossNoticeBox } from './DataLossNoticeBox';
+
+const ApiKeyGuideModal = lazy(() =>
+  import('./ApiKeyGuideModal').then((m) => ({ default: m.ApiKeyGuideModal })),
+);
+
+export type SettingsSubTab = 'config' | 'releases';
 
 interface SettingsTabProps {
   metadata: DbMetadata;
@@ -75,6 +89,8 @@ interface SettingsTabProps {
   resolvedTheme: ResolvedTheme;
   geminiConfig: GeminiConfig;
   userData: UserDataBundle;
+  pwaStatus: PwaRuntimeStatus;
+  defaultSubTab?: SettingsSubTab;
   defaultOpenGemini?: boolean;
   defaultOpenDb?: boolean;
   defaultOpenBackup?: boolean;
@@ -91,6 +107,8 @@ interface SettingsTabProps {
     payload: UserBackupPayload,
     mode: 'merge' | 'overwrite',
   ) => void;
+  onCheckPwaUpdate: () => Promise<void>;
+  onApplyPwaUpdate: () => void;
   onOpenHorseMemoList: () => void;
   onOpenSearchHistory: () => void;
   onOpenPredictionBoard: () => void;
@@ -125,6 +143,8 @@ export function SettingsTab({
   resolvedTheme,
   geminiConfig,
   userData,
+  pwaStatus,
+  defaultSubTab = 'config',
   defaultOpenGemini = false,
   defaultOpenDb = false,
   defaultOpenBackup = false,
@@ -138,6 +158,8 @@ export function SettingsTab({
   onClearCacheAndReload,
   onToggleChunk,
   onImportUserBackup,
+  onCheckPwaUpdate,
+  onApplyPwaUpdate,
   onOpenHorseMemoList,
   onOpenSearchHistory,
   onOpenPredictionBoard,
@@ -145,6 +167,13 @@ export function SettingsTab({
   onOpenHelp,
 }: SettingsTabProps) {
   const hasSavedKey = geminiConfig.apiKey.trim().length > 0;
+  const [settingsSubTab, setSettingsSubTab] =
+    useState<SettingsSubTab>(defaultSubTab);
+  const [checkingPwaUpdate, setCheckingPwaUpdate] = useState(false);
+
+  useEffect(() => {
+    setSettingsSubTab(defaultSubTab);
+  }, [defaultSubTab]);
 
   // 各設定セクションの折りたたみ状態（未設定のGemini API、または直接遷移時のみ自動展開）
   const [themeOpen, setThemeOpen] = useState(false);
@@ -438,8 +467,64 @@ export function SettingsTab({
             onClick={() => onOpenHelp('overview')}
           />
         </div>
+
+        {/* サブタブ切替：設定・管理 / リリースノート */}
+        <div
+          role="tablist"
+          aria-label="設定サブタブ"
+          className="mt-2.5 grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-slate-900"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={settingsSubTab === 'config'}
+            onClick={() => setSettingsSubTab('config')}
+            className={`flex h-8 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition ${
+              settingsSubTab === 'config'
+                ? 'bg-white text-emerald-700 shadow-2xs dark:bg-slate-800 dark:text-emerald-300'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+            }`}
+          >
+            <Settings className="h-3.5 w-3.5" />
+            <span>設定・管理</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={settingsSubTab === 'releases'}
+            onClick={() => setSettingsSubTab('releases')}
+            className={`flex h-8 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition ${
+              settingsSubTab === 'releases'
+                ? 'bg-white text-violet-700 shadow-2xs dark:bg-slate-800 dark:text-violet-300'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>リリースノート</span>
+            <span className="rounded-full bg-violet-100 px-1.5 py-0.2 font-mono text-[9.5px] font-bold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+              {APP_VERSION}
+            </span>
+          </button>
+        </div>
       </header>
 
+      {settingsSubTab === 'releases' ? (
+        <ReleaseNotesView
+          dbVersion={metadata.version}
+          pwaStatus={pwaStatus}
+          checkingUpdate={checkingPwaUpdate}
+          onCheckUpdate={async () => {
+            setCheckingPwaUpdate(true);
+            try {
+              await onCheckPwaUpdate();
+            } finally {
+              setCheckingPwaUpdate(false);
+            }
+          }}
+          onApplyUpdate={onApplyPwaUpdate}
+          onOpenFeedback={onOpenFeedback}
+        />
+      ) : (
       <div className="space-y-3 px-3 pt-3">
         {/* 常設（折りたたまない）：アプリ全体マップ・使い方ガイド */}
         <section className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900/80 dark:shadow-none">
@@ -1464,13 +1549,231 @@ export function SettingsTab({
               <span>キャッシュを削除して最新DBを再取得</span>
             </button>
           </div>
+
+          {/* サブブロック 4: 完全オフライン PWA (Service Worker) */}
+          <div className="mt-4 border-t border-slate-200 pt-3.5 dark:border-slate-800">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                {pwaStatus.online ? (
+                  <Wifi className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                ) : (
+                  <WifiOff className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                )}
+                <span>オフライン PWA（Service Worker）</span>
+              </span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                  pwaStatus.updateAvailable
+                    ? 'bg-violet-100 text-violet-800 dark:bg-violet-500/20 dark:text-violet-300'
+                    : pwaStatus.offlineReady
+                      ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-0'
+                      : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                }`}
+              >
+                {pwaStatus.updateAvailable
+                  ? '新バージョンあり'
+                  : pwaStatus.offlineReady
+                    ? 'オフライン起動OK'
+                    : pwaStatus.supported
+                      ? '準備中'
+                      : '本番ビルド時有効'}
+              </span>
+            </div>
+
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+              HTML・JS・CSS・WASM・画像ガイドを端末にキャッシュし、競馬場内の弱電波や機内モードでもホーム画面から即起動できます。
+            </p>
+
+            <div className="mt-2.5 flex gap-2">
+              {pwaStatus.updateAvailable ? (
+                <button
+                  type="button"
+                  onClick={onApplyPwaUpdate}
+                  className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-600 text-xs font-bold text-white transition hover:bg-violet-700 active:scale-[0.99] dark:bg-violet-500 dark:text-slate-950"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>今すぐ最新バージョンへ更新</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={checkingPwaUpdate || !pwaStatus.supported}
+                  onClick={async () => {
+                    setCheckingPwaUpdate(true);
+                    try {
+                      await onCheckPwaUpdate();
+                    } finally {
+                      setCheckingPwaUpdate(false);
+                    }
+                  }}
+                  className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 active:scale-[0.99] disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${checkingPwaUpdate ? 'animate-spin' : ''}`}
+                  />
+                  <span>
+                    {checkingPwaUpdate ? '更新確認中...' : 'アプリの更新を確認'}
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
         </CollapsibleCard>
       </div>
+      )}
 
-      <ApiKeyGuideModal
-        open={visualGuideOpen}
-        onClose={() => setVisualGuideOpen(false)}
-      />
+      {visualGuideOpen && (
+        <Suspense fallback={null}>
+          <ApiKeyGuideModal
+            open={visualGuideOpen}
+            onClose={() => setVisualGuideOpen(false)}
+          />
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
+function ReleaseNotesView({
+  dbVersion,
+  pwaStatus,
+  checkingUpdate,
+  onCheckUpdate,
+  onApplyUpdate,
+  onOpenFeedback,
+}: {
+  dbVersion: string;
+  pwaStatus: PwaRuntimeStatus;
+  checkingUpdate: boolean;
+  onCheckUpdate: () => Promise<void>;
+  onApplyUpdate: () => void;
+  onOpenFeedback: (category?: FeedbackCategory) => void;
+}) {
+  const tagStyle = (tag: ReleaseChangeTag) => {
+    switch (tag) {
+      case '新機能':
+        return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300';
+      case '改善':
+        return 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300';
+      case 'データ':
+        return 'bg-violet-100 text-violet-800 dark:bg-violet-500/20 dark:text-violet-300';
+      case '修正':
+      default:
+        return 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300';
+    }
+  };
+
+  return (
+    <div className="space-y-3 px-3 pt-3">
+      {/* 現在のバージョン＆オフライン状態サマリー */}
+      <section className="rounded-2xl border border-violet-200/90 bg-gradient-to-br from-violet-50/80 via-white to-white p-3.5 shadow-2xs dark:border-violet-500/30 dark:from-violet-950/30 dark:via-slate-900/90 dark:to-slate-900/80 dark:shadow-none">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-1.5">
+              <span className="font-mono text-sm font-extrabold text-slate-900 dark:text-white">
+                Keiba Lab {APP_VERSION}
+              </span>
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                DB v{dbVersion}
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+              今後の機能追加・改善・データ更新の履歴をここに掲載します。
+            </p>
+          </div>
+          {pwaStatus.offlineReady && (
+            <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300">
+              オフラインOK
+            </span>
+          )}
+        </div>
+
+        <div className="mt-2.5 flex items-center gap-2">
+          {pwaStatus.updateAvailable ? (
+            <button
+              type="button"
+              onClick={onApplyUpdate}
+              className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-xl bg-violet-600 text-[11px] font-bold text-white transition hover:bg-violet-700 active:scale-[0.99] dark:bg-violet-500 dark:text-slate-950"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span>新バージョンを今すぐ適用</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={checkingUpdate || !pwaStatus.supported}
+              onClick={() => void onCheckUpdate()}
+              className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >
+              <RefreshCw
+                className={`h-3 w-3 ${checkingUpdate ? 'animate-spin' : ''}`}
+              />
+              <span>{checkingUpdate ? '確認中...' : '最新バージョンを確認'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onOpenFeedback('機能のご要望')}
+            className="flex h-8 shrink-0 items-center justify-center gap-1 rounded-xl border border-emerald-300 bg-emerald-50 px-2.5 text-[11px] font-bold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200"
+          >
+            <MessageSquarePlus className="h-3.5 w-3.5" />
+            <span>要望を送る</span>
+          </button>
+        </div>
+      </section>
+
+      {/* リリース履歴タイムライン */}
+      <div className="space-y-2.5">
+        {RELEASE_NOTES.map((entry, idx) => (
+          <article
+            key={entry.version}
+            className={`rounded-2xl border p-3.5 shadow-2xs dark:shadow-none ${
+              idx === 0
+                ? 'border-violet-300/80 bg-white dark:border-violet-500/35 dark:bg-slate-900/90'
+                : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/70'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5">
+                <span className="rounded-lg bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-extrabold text-white dark:bg-slate-100 dark:text-slate-950">
+                  {entry.version}
+                </span>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  {entry.phase}
+                </span>
+                {entry.status === 'beta' && (
+                  <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-extrabold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                    先行テスト
+                  </span>
+                )}
+              </div>
+              <time className="text-[10.5px] font-medium text-slate-400 tabular-nums dark:text-slate-500">
+                {entry.date}
+              </time>
+            </div>
+
+            <h3 className="mt-2 text-xs font-bold text-slate-900 dark:text-slate-100">
+              {entry.title}
+            </h3>
+
+            <ul className="mt-2 space-y-1.5">
+              {entry.highlights.map((item, i) => (
+                <li
+                  key={i}
+                  className="flex items-start gap-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300"
+                >
+                  <span
+                    className={`mt-0.5 shrink-0 rounded px-1.5 py-0.2 text-[9.5px] font-bold ${tagStyle(item.tag)}`}
+                  >
+                    {item.tag}
+                  </span>
+                  <span className="min-w-0 flex-1">{item.text}</span>
+                </li>
+              ))}
+            </ul>
+          </article>
+        ))}
+      </div>
     </div>
   );
 }

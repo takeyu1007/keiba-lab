@@ -87,9 +87,14 @@
   * **検索履歴（直近8件自動保存）＆名前付きピン留めプリセット（`SearchHistoryModal.tsx`）：** 条件変更時に URL ハッシュ形式スナップショットを自動保存（重複統合・直近8件）し、よく使う条件は任意の名前でピン留め固定保存・1タップ復元可能。
   * **週末予想ボード（`BatchMatchModal.tsx` 内3タブ化 ＋ `parseRacecardEntries`）：** JRA・netkeiba 出馬表コピペ（単一行・スマホ複数行両対応）から馬名（G1初出走馬含む）・騎手名に加え **枠番・馬番・斤量・当日単勝オッズ** を構造化抽出。各馬に **印（`◎`/`○`/`▲`/`△`/`☆`/`消`）・今回の予想メモ・想定勝率(%)** を入力するとリアルタイムで **期待値 `EV = (想定勝率 / 100) × 単勝オッズ`** を算出（`EV >= 1.0` 強調）。過去G1成績・永続馬メモを自動併記し、レース単位で自動保存・印付き上位5頭の比較トレイ直送に対応。
   * **データ消失注意喚起 ＋ ローカルJSON保存／復元 ＋ ゼロ知識暗号化クラウド同期（`src/lib/cryptoSync.ts` ＋ `scripts/gas/feedback_receiver.gs`）：** Cookie/サイトデータ削除・シークレットモード・機種変更・iPhone Safari 未ホーム追加7日未アクセス時の消失リスク（およびDBキャッシュ削除・アプリ更新では消えない旨）を明記。マージ／上書き選択式の JSON エクスポート・インポートに加え、ブラウザ標準 Web Crypto API のみで `SHA-256(合言葉 + ":keibalab_slot_v1")` から `sync_id` を生成し、`PBKDF2` + **AES-256-GCM** でクライアント暗号化したブロブのみを既存 GAS ウェブアプリ（`sync_save` / `sync_load`、シート「暗号化同期」）へ送受信するゼロ知識クラウド同期を実装。
-* **次期スコープ（Phase 4-B 以降）：**
+* **Step 4-B（馬・騎手プロフィールモーダル ＋ 完全オフラインPWA ＋ コード分割・リリースノート：完了 / `feat/phase4b-profile-pwa`）:**
+  * **馬・騎手プロフィールモーダル（`EntityProfileModal.tsx` ＋ `KeibaDatabaseEngine.queryEntityProfile`）：** 検索条件や週末予想ボードの作業状態を維持したまま、馬一覧カード・傾向集計の騎手TOP10＆開催年表・比較テーブル・出馬表照合・週末予想ボードの各行から馬／騎手のプロフィールを起動可能。収録DB内の通算成績（出走数・着度数・勝率・連対率・複勝率・単勝回収率・最高着順）、条件別適性ミニ集計（競馬場・距離帯・馬場状態・脚質、騎手は枠順帯も対応）、開催日降順の全出走履歴（相手馬⇔騎手のクロス遷移対応）を一画面に表示する。馬プロフィールでは永続「馬メモ」のインライン閲覧・編集および最新G1レコードの「比較に追加」、共通アクションとして「この馬／騎手で検索フィルタを適用」を実行できる。
+  * **完全オフライン PWA 対応（`vite.config.ts` カスタムプラグイン ＋ `src/lib/pwa.ts`）：** ビルド時に `dist/` 配下のアプリ本体アセット（HTML / JS / CSS / WASM / アイコン / 画像ガイド）をコンテンツハッシュ付きキャッシュ名（`keibalab-shell-<hash>`）でプリキャッシュする Service Worker（`dist/sw.js`）を自動生成。SQLite バイナリは既存 IndexedDB キャッシュへ委譲し、`data/manifest.json` は Network-First（オフライン時キャッシュおよび `localStorage` フォールバック）とすることで、競馬場や機内モード環境でもホーム画面から即起動・検索・プロフィール表示・予想ボード編集が可能。新バージョン配信時は更新案内バナー（「今すぐ更新」）を表示し、旧キャッシュを自動削除する。
+  * **バンドル軽量化 ＆ GAS スクリプト整理：** ヘルプボタン（`HelpIconButton.tsx`）・注意喚起ボックス（`DataLossNoticeBox.tsx`）を独立モジュール化し、主要モーダル群（サイトマップ・出馬表/予想ボード・プロフィール・馬メモ・検索履歴・レースピッカー・要望フォーム・API画像ガイド）を `React.lazy` ＋ `Suspense` でコード分割・遅延読み込み化。また `scripts/gas/feedback_receiver.gs` の未使用関数を削除して現行本番ロジックのみへ整理。
+  * **設定タブ「リリースノート」サブタブ（`src/lib/releaseNotes.ts`）：** 設定タブ上部に「設定・管理 / リリースノート」切替タブを追加し、バージョン・Phase・変更種別タグ（新機能／改善／データ／修正）付きの更新履歴および手動アプリ更新確認ボタンを配置。`main` へマージ・リリースする際は `src/lib/releaseNotes.ts` の `APP_VERSION` と `RELEASE_NOTES` を更新する運用規約とする。
+* **次期スコープ（Phase 5 以降）：**
   * G2・G3 重賞チャンク（`defaultLoad: false`）の追加と動的 `ATTACH DATABASE` 横断分析。
-  * 馬・騎手プロフィールモーダル、2軸クロス集計ヒートマップ、PWA オフライン（Service Worker）対応。
+  * 予想ボードの買い目フォーメーション点数・資金配分計算＆レース後振り返りログ、2軸クロス集計ヒートマップ。
 
 ---
 
@@ -331,7 +336,9 @@ CREATE INDEX idx_conditions ON race_results(place, surface, distance, track_cond
    * 最小トークンによる**「接続テスト」**ボタン（成功時は応答時間ms、失敗時はキー不正・モデル不在・クォータ超過等の具体的エラー理由を表示）。
    * 折りたたみアコーディオン**「APIキーの取得方法（無料・画像付きガイド）」**内に、**「画像付きステップガイドを見る（全10画面）」**モーダル起動ボタン（高さ固定モーダル・`1つずつ見る`／`全10手順を一覧` 切替・`public/images/api-guide/step01.webp`〜`step10.webp`）→ Google AI Studio リンク → 簡易手順 → 誤課金（Tier 1）防止注意書きを配置する。
 4. **データベース管理（折りたたみカード・デフォルト閉・比較タブからの遷移時は自動展開・DB関連を1つに統合）**
-   * ヘッダーに読み込み件数とキャッシュ経路を要約表示。開くと「SQLite状態（バージョン・件数・グレード別レース数サマリー＆折りたたみ内訳一覧・対象期間・容量・manifest再確認）」「データチャンク（分割DBの `ATTACH DATABASE` 切替）」「IndexedDBキャッシュ（読込経路・保存数・キャッシュ削除再取得）」を一覧管理できる。
+   * ヘッダーに読み込み件数とキャッシュ経路を要約表示。開くと「SQLite状態（バージョン・件数・グレード別レース数サマリー＆折りたたみ内訳一覧・対象期間・容量・manifest再確認）」「データチャンク（分割DBの `ATTACH DATABASE` 切替）」「IndexedDBキャッシュ（読込経路・保存数・キャッシュ削除再取得）」「オフラインPWA（Service Worker 状態表示・手動更新確認・新バージョン即時適用）」を一覧管理できる。
+5. **リリースノート（設定タブ内サブタブ）**
+   * 設定タブ上部の切替タブから `src/lib/releaseNotes.ts` に定義されたアップデート履歴（バージョン・日付・Phase・変更タグ）と現在のアプリ／DBバージョン・オフライン対応状態を確認できる。
 
 ---
 
@@ -340,4 +347,5 @@ CREATE INDEX idx_conditions ON race_results(place, surface, distance, track_cond
 1. **Phase 1 / Step 1-A（完了）:** 中間CSV（`data/csv/*.csv`）から軽量SQLite（`master.sqlite` + `chunks/*.sqlite`）と `manifest.json` を生成するパイプラインを構築し、IndexedDBキャッシュ・`ATTACH DATABASE`・SQL完結集計・`LIMIT 50` ページング・検索/比較UI・ライト/ダークテーマを実装。
 2. **Phase 1 / Step 1-B（完了）:** 設定タブの Gemini API キー／モデル選択／接続テスト／画像付き10ステップ取得ガイド＆誤課金防止、および比較トレイの JSON 構造化 AI ファクト整理機能（4〜5観点・タブ切替保持）をクライアント直接 REST API 呼び出しで実装。
 3. **Phase 1 / Step 1-C（完了）:** 4タブナビゲーション（外部リンク専用タブ新設）、設定タブの折りたたみ化＆DB管理1カード統合、分析ヘッダーの動的レース名表示＆💬導線、および GAS 連携アプリ内フィードバック機能を実装。
-4. **デプロイ・パス解決規約:** GitHub Pages サブディレクトリ配信（`/keiba-lab/`）に対応するため、アセット・画像・`manifest.json`・`.sqlite`・WASM のパス解決は必ず `import.meta.env.BASE_URL`（`resolveAssetUrl()`）を使用する。また本番デプロイは `.github/workflows/deploy.yml` にて行い、フィードバック受信URLは GitHub Actions Repository Variables（`VITE_FEEDBACK_ENDPOINT`）から注入する。
+4. **Phase 4-B 以降のリリースノート更新規約:** 新機能ブランチを `main` へマージして公開する際、`src/lib/releaseNotes.ts` の `APP_VERSION` および `RELEASE_NOTES`（`status: 'stable'`）を必ず最新化する。
+5. **デプロイ・パス解決規約:** GitHub Pages サブディレクトリ配信（`/keiba-lab/`）に対応するため、アセット・画像・`manifest.json`・`.sqlite`・WASM・`sw.js` のパス解決は必ず `import.meta.env.BASE_URL`（`resolveAssetUrl()`）を使用する。また本番デプロイは `.github/workflows/deploy.yml` にて行い、フィードバック／同期受信URLは GitHub Actions Repository Variables（`VITE_FEEDBACK_ENDPOINT`）から注入する。

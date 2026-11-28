@@ -10,12 +10,13 @@ import {
   Layers,
   Loader2,
   RefreshCw,
-  Search,
   Sparkles,
   Trophy,
+  UserRound,
 } from 'lucide-react';
 import type {
   AggregateStats,
+  EntityProfileTarget,
   MacroTrendData,
   RaceTimelineEdition,
   TrendBucketRow,
@@ -32,7 +33,7 @@ import {
   getTrackConditionClass,
 } from '../lib/format';
 import type { HelpTopicId } from '../lib/helpGuide';
-import { HelpIconButton } from './HelpGuideModal';
+import { HelpIconButton } from './HelpIconButton';
 
 type TrendCategoryTab = 'basic' | 'detail' | 'timeline';
 
@@ -51,7 +52,7 @@ interface MacroTrendPanelProps {
   analysisError: string | null;
   onRunAnalysis: () => void;
   onGoGeminiSettings: () => void;
-  onQuickSearch: (type: 'horse' | 'jockey', name: string) => void;
+  onOpenProfile: (target: EntityProfileTarget) => void;
   onOpenRacePicker: () => void;
   onOpenHelp: (topic: HelpTopicId) => void;
 }
@@ -73,7 +74,7 @@ export function MacroTrendPanel({
   analysisError,
   onRunAnalysis,
   onGoGeminiSettings,
-  onQuickSearch,
+  onOpenProfile,
   onOpenRacePicker,
   onOpenHelp,
 }: MacroTrendPanelProps) {
@@ -484,17 +485,17 @@ export function MacroTrendPanel({
             rows={trends.last3fRankBands}
           />
 
-          {/* ⑧ 騎手別成績 TOP10（タップでフィルタへ追加） */}
+          {/* ⑧ 騎手別成績 TOP10（タップで騎手プロフィールを表示） */}
           <TrendTableCard
             title="⑧ 騎手別成績 TOP10"
             rows={trends.topJockeys}
             onRowLabelClick={(jockeyName) =>
-              onQuickSearch('jockey', jockeyName)
+              onOpenProfile({ type: 'jockey', name: jockeyName })
             }
             headerRight={
               <span className="inline-flex items-center gap-1 rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">
-                <Search className="h-2.5 w-2.5" />
-                <span>タップで絞込</span>
+                <UserRound className="h-2.5 w-2.5" />
+                <span>タップで詳細</span>
               </span>
             }
           />
@@ -508,7 +509,7 @@ export function MacroTrendPanel({
           scopeLabel={scopeLabel}
           editions={raceTimeline}
           onOpenRacePicker={onOpenRacePicker}
-          onQuickSearch={onQuickSearch}
+          onOpenProfile={onOpenProfile}
         />
       )}
     </div>
@@ -520,13 +521,13 @@ function RaceTimelineSection({
   scopeLabel,
   editions,
   onOpenRacePicker,
-  onQuickSearch,
+  onOpenProfile,
 }: {
   isRaceFiltered: boolean;
   scopeLabel: string;
   editions: RaceTimelineEdition[];
   onOpenRacePicker: () => void;
-  onQuickSearch: (type: 'horse' | 'jockey', name: string) => void;
+  onOpenProfile: (target: EntityProfileTarget) => void;
 }) {
   const summary = useMemo(() => {
     let fav1Wins = 0;
@@ -703,7 +704,10 @@ function RaceTimelineSection({
                     <button
                       type="button"
                       onClick={() =>
-                        onQuickSearch('horse', ed.first!.horseName)
+                        onOpenProfile({
+                          type: 'horse',
+                          name: ed.first!.horseName,
+                        })
                       }
                       className="truncate text-left text-xs font-bold text-slate-900 underline decoration-slate-300 decoration-dotted underline-offset-2 hover:text-emerald-700 dark:text-white dark:decoration-slate-700 dark:hover:text-emerald-300"
                     >
@@ -734,7 +738,10 @@ function RaceTimelineSection({
                       <button
                         type="button"
                         onClick={() =>
-                          onQuickSearch('jockey', ed.first!.jockey!)
+                          onOpenProfile({
+                            type: 'jockey',
+                            name: ed.first!.jockey!,
+                          })
                         }
                         className="font-semibold text-sky-700 hover:underline dark:text-sky-300"
                       >
@@ -757,7 +764,10 @@ function RaceTimelineSection({
                         <button
                           type="button"
                           onClick={() =>
-                            onQuickSearch('horse', ed.second!.horseName)
+                            onOpenProfile({
+                              type: 'horse',
+                              name: ed.second!.horseName,
+                            })
                           }
                           className="truncate text-left font-semibold text-slate-800 hover:text-emerald-700 dark:text-slate-200 dark:hover:text-emerald-300"
                         >
@@ -787,7 +797,10 @@ function RaceTimelineSection({
                         <button
                           type="button"
                           onClick={() =>
-                            onQuickSearch('horse', ed.third!.horseName)
+                            onOpenProfile({
+                              type: 'horse',
+                              name: ed.third!.horseName,
+                            })
                           }
                           className="truncate text-left font-semibold text-slate-800 hover:text-emerald-700 dark:text-slate-200 dark:hover:text-emerald-300"
                         >
@@ -895,7 +908,7 @@ function TrendTableCard({
                           <button
                             type="button"
                             onClick={() => onRowLabelClick(row.label)}
-                            title={`${row.label}をフィルタに追加`}
+                            title={`${row.label}のプロフィール・通算成績を見る`}
                             className="inline-flex items-center gap-1 text-left font-bold text-sky-700 underline decoration-sky-300 decoration-dotted underline-offset-2 transition hover:text-sky-600 dark:text-sky-300 dark:decoration-sky-500/50 dark:hover:text-sky-200"
                           >
                             <span>{row.label}</span>

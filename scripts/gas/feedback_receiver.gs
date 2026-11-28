@@ -77,11 +77,6 @@ function doGet() {
  * Keiba Lab からのフィードバック受信（Content-Type: text/plain の JSON 文字列を受け取る）
  */
 function doPost(e) {
-  const payload = JSON.parse(e.postData.contents);
-
-  if (payload.action === 'sync_save') return handleMemoSyncSave(payload);
-  if (payload.action === 'sync_load') return handleMemoSyncLoad(payload);
-
   try {
     if (!e || !e.postData || !e.postData.contents) {
       return jsonResponse({ ok: false, error: 'リクエスト本文が空です' });
@@ -299,84 +294,6 @@ function jsonResponse(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(
     ContentService.MimeType.JSON,
   );
-}
-
-// === 既存の doPost(e) の先頭（JSONパース直後）に以下の分岐を追加 ===
-// const payload = JSON.parse(e.postData.contents);
-// if (payload.action === 'sync_save') return handleMemoSyncSave(payload);
-// if (payload.action === 'sync_load') return handleMemoSyncLoad(payload);
-
-// === 以下をファイル末尾に追記 ===
-function getOrCreateSyncSheet_() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sheet = ss.getSheetByName('memo_sync');
-  if (!sheet) {
-    sheet = ss.insertSheet('memo_sync');
-    sheet.appendRow(['sync_id', 'updated_at', 'encrypted_blob']);
-  }
-  return sheet;
-}
-
-function handleMemoSyncSave(payload) {
-  const syncId = String(payload.sync_id || '').trim();
-  const blob = String(payload.encrypted_blob || '');
-  if (!syncId || !blob || blob.length > 48000) {
-    return ContentService.createTextOutput(
-      JSON.stringify({ ok: false, error: 'invalid_payload_or_size' })
-    ).setMimeType(ContentService.MimeType.JSON);
-  }
-
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    const sheet = getOrCreateSyncSheet_();
-    const data = sheet.getDataRange().getValues();
-    const now = new Date().toISOString();
-    let updated = false;
-
-    for (let i = 1; i < data.length; i++) {
-      if (String(data[i][0]) === syncId) {
-        sheet.getRange(i + 1, 2, 1, 2).setValues([[now, blob]]);
-        updated = true;
-        break;
-      }
-    }
-    if (!updated) {
-      sheet.appendRow([syncId, now, blob]);
-    }
-    return ContentService.createTextOutput(
-      JSON.stringify({ ok: true, updated_at: now })
-    ).setMimeType(ContentService.MimeType.JSON);
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-function handleMemoSyncLoad(payload) {
-  const syncId = String(payload.sync_id || '').trim();
-  if (!syncId) {
-    return ContentService.createTextOutput(
-      JSON.stringify({ ok: false, error: 'missing_sync_id' })
-    ).setMimeType(ContentService.MimeType.JSON);
-  }
-
-  const sheet = getOrCreateSyncSheet_();
-  const data = sheet.getDataRange().getValues();
-  for (let i = 1; i < data.length; i++) {
-    if (String(data[i][0]) === syncId) {
-      return ContentService.createTextOutput(
-        JSON.stringify({
-          ok: true,
-          found: true,
-          updated_at: data[i][1],
-          encrypted_blob: data[i][2],
-        })
-      ).setMimeType(ContentService.MimeType.JSON);
-    }
-  }
-  return ContentService.createTextOutput(
-    JSON.stringify({ ok: true, found: false })
-  ).setMimeType(ContentService.MimeType.JSON);
 }
 
 // ============================================================================

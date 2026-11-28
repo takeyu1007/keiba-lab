@@ -16,9 +16,10 @@ import {
   Sparkles,
   StickyNote,
   Trash2,
+  UserRound,
   X,
 } from 'lucide-react';
-import type { RaceResult } from '../types/keiba';
+import type { EntityProfileTarget, RaceResult } from '../types/keiba';
 import { toHorseMemoKey, type HorseMemo } from '../lib/userStore';
 import {
   BASE_FACT_REPORT_SECTIONS,
@@ -38,7 +39,7 @@ import {
 } from '../lib/format';
 import { MAX_COMPARE_ITEMS } from '../lib/storage';
 import type { HelpTopicId } from '../lib/helpGuide';
-import { HelpIconButton } from './HelpGuideModal';
+import { HelpIconButton } from './HelpIconButton';
 
 interface CompareTabProps {
   items: RaceResult[];
@@ -57,6 +58,7 @@ interface CompareTabProps {
   onGoAnalyze: () => void;
   onGoSettings: () => void;
   onGoDbSettings: () => void;
+  onOpenProfile: (target: EntityProfileTarget) => void;
   onOpenHorseMemo: (horseName: string) => void;
   onOpenHelp: (topic: HelpTopicId) => void;
   onOpenBatchMatch: () => void;
@@ -83,6 +85,7 @@ export function CompareTab({
   onGoAnalyze,
   onGoSettings,
   onGoDbSettings,
+  onOpenProfile,
   onOpenHorseMemo,
   onOpenHelp,
   onOpenBatchMatch,
@@ -277,9 +280,19 @@ export function CompareTab({
                               <X className="h-3.5 w-3.5" />
                             </button>
                           </div>
-                          <div className="mt-1.5 line-clamp-2 text-[12.5px] font-bold leading-snug text-slate-900 dark:text-white">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenProfile({
+                                type: 'horse',
+                                name: item.horse_name,
+                              })
+                            }
+                            title={`${item.horse_name}のプロフィール・全G1成績を見る`}
+                            className="mt-1.5 line-clamp-2 text-left text-[12.5px] font-bold leading-snug text-slate-900 underline decoration-slate-300 decoration-dotted underline-offset-2 hover:text-emerald-700 dark:text-white dark:decoration-slate-600 dark:hover:text-emerald-300"
+                          >
                             {item.horse_name}
-                          </div>
+                          </button>
                           <div className="mt-1 flex items-center gap-1">
                             <span className="text-[10px] font-semibold text-slate-600 tabular-nums dark:text-slate-300">
                               {item.race_year}年
@@ -422,7 +435,22 @@ export function CompareTab({
                         key={item.id}
                         className="border-r border-slate-200 px-2 py-2 font-medium text-slate-800 last:border-r-0 dark:border-slate-800/60 dark:text-slate-200"
                       >
-                        {item.jockey ?? '-'}
+                        {item.jockey ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenProfile({
+                                type: 'jockey',
+                                name: item.jockey!,
+                              })
+                            }
+                            className="text-left font-semibold text-sky-700 underline decoration-sky-300 decoration-dotted underline-offset-2 hover:text-sky-600 dark:text-sky-300"
+                          >
+                            {item.jockey}
+                          </button>
+                        ) : (
+                          '-'
+                        )}
                       </td>
                     ))}
                   </CompareRow>
@@ -507,15 +535,30 @@ export function CompareTab({
                         key={item.id}
                         className="border-r border-slate-200 px-2 py-2 last:border-r-0 dark:border-slate-800/60"
                       >
-                        <a
-                          href={buildNetkeibaHorseSearchUrl(item.horse_name)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-semibold text-sky-700 hover:text-sky-600 dark:font-medium dark:text-sky-300 dark:hover:text-sky-200"
-                        >
-                          <span>netkeiba</span>
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
+                        <div className="flex flex-col items-start gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onOpenProfile({
+                                type: 'horse',
+                                name: item.horse_name,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:text-emerald-600 dark:text-emerald-300"
+                          >
+                            <UserRound className="h-3 w-3" />
+                            <span>プロフィール</span>
+                          </button>
+                          <a
+                            href={buildNetkeibaHorseSearchUrl(item.horse_name)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-semibold text-sky-700 hover:text-sky-600 dark:font-medium dark:text-sky-300 dark:hover:text-sky-200"
+                          >
+                            <span>netkeiba</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        </div>
                       </td>
                     ))}
                   </CompareRow>

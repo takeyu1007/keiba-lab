@@ -1,5 +1,11 @@
-import { Check, ExternalLink, Plus, Search, StickyNote } from 'lucide-react';
-import type { RaceResult } from '../types/keiba';
+import {
+  Check,
+  ExternalLink,
+  Plus,
+  StickyNote,
+  UserRound,
+} from 'lucide-react';
+import type { EntityProfileTarget, RaceResult } from '../types/keiba';
 import type { HorseMemo } from '../lib/userStore';
 import {
   buildNetkeibaHorseSearchUrl,
@@ -16,7 +22,7 @@ interface RaceResultCardProps {
   isTrayFull: boolean;
   horseMemo?: HorseMemo;
   onTogglePin: (id: number) => void;
-  onQuickSearch: (type: 'horse' | 'jockey', name: string) => void;
+  onOpenProfile: (target: EntityProfileTarget) => void;
   onOpenHorseMemo: (horseName: string) => void;
 }
 
@@ -26,7 +32,7 @@ export function RaceResultCard({
   isTrayFull,
   horseMemo,
   onTogglePin,
-  onQuickSearch,
+  onOpenProfile,
   onOpenHorseMemo,
 }: RaceResultCardProps) {
   const frameStyle = getFrameColorStyle(result.frame_no);
@@ -75,14 +81,16 @@ export function RaceResultCard({
 
           <button
             type="button"
-            onClick={() => onQuickSearch('horse', result.horse_name)}
-            title={`${result.horse_name}を検索条件に追加`}
+            onClick={() =>
+              onOpenProfile({ type: 'horse', name: result.horse_name })
+            }
+            title={`${result.horse_name}のプロフィール・全G1成績を見る`}
             className="group inline-flex min-w-0 items-center gap-1 text-left transition active:scale-[0.98]"
           >
             <span className="truncate text-[15px] font-bold leading-snug text-slate-900 underline decoration-slate-300 decoration-dotted underline-offset-3 group-hover:text-emerald-700 group-hover:decoration-emerald-500 group-active:text-emerald-700 dark:text-white dark:decoration-slate-600/90 dark:group-hover:text-emerald-300 dark:group-hover:decoration-emerald-400 dark:group-active:text-emerald-300">
               {result.horse_name}
             </span>
-            <Search className="h-3 w-3 shrink-0 text-slate-400 transition group-hover:text-emerald-600 group-active:text-emerald-600 dark:text-slate-500 dark:group-hover:text-emerald-400 dark:group-active:text-emerald-300" />
+            <UserRound className="h-3 w-3 shrink-0 text-slate-400 transition group-hover:text-emerald-600 group-active:text-emerald-600 dark:text-slate-500 dark:group-hover:text-emerald-400 dark:group-active:text-emerald-300" />
           </button>
         </div>
 
@@ -114,9 +122,11 @@ export function RaceResultCard({
         {result.jockey ? (
           <button
             type="button"
-            onClick={() => onQuickSearch('jockey', result.jockey!)}
-            title={`${result.jockey}を検索条件に追加`}
-            className="font-semibold text-slate-800 underline decoration-slate-300 decoration-dotted underline-offset-2 transition hover:text-emerald-700 hover:decoration-emerald-500 active:text-emerald-700 dark:font-medium dark:text-slate-100 dark:decoration-slate-600 dark:hover:text-emerald-300 dark:hover:decoration-emerald-400 dark:active:text-emerald-300"
+            onClick={() =>
+              onOpenProfile({ type: 'jockey', name: result.jockey! })
+            }
+            title={`${result.jockey}のプロフィール・全G1成績を見る`}
+            className="font-semibold text-slate-800 underline decoration-slate-300 decoration-dotted underline-offset-2 transition hover:text-sky-700 hover:decoration-sky-500 active:text-sky-700 dark:font-medium dark:text-slate-100 dark:decoration-slate-600 dark:hover:text-sky-300 dark:hover:decoration-sky-400 dark:active:text-sky-300"
           >
             {result.jockey}
           </button>

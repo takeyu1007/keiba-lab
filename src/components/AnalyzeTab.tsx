@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type {
   AggregateStats,
+  EntityProfileTarget,
   FilterState,
   MacroTrendData,
   RaceResult,
@@ -67,7 +68,7 @@ interface AnalyzeTabProps {
   onOpenRacePicker: () => void;
   onClearRaceFilter: () => void;
   onToggleCompare: (id: number) => void;
-  onQuickSearch: (type: 'horse' | 'jockey', name: string) => void;
+  onOpenProfile: (target: EntityProfileTarget) => void;
   onOpenHorseMemo: (horseName: string) => void;
   onOpenHistory: () => void;
   onOpenFeedback: (category?: FeedbackCategory) => void;
@@ -123,7 +124,7 @@ export function AnalyzeTab({
   onOpenRacePicker,
   onClearRaceFilter,
   onToggleCompare,
-  onQuickSearch,
+  onOpenProfile,
   onOpenHorseMemo,
   onOpenHistory,
   onOpenFeedback,
@@ -256,7 +257,7 @@ export function AnalyzeTab({
             analysisError={macroError}
             onRunAnalysis={onRunMacroAnalysis}
             onGoGeminiSettings={onGoGeminiSettings}
-            onQuickSearch={onQuickSearch}
+            onOpenProfile={onOpenProfile}
             onOpenRacePicker={onOpenRacePicker}
             onOpenHelp={onOpenHelp}
           />
@@ -335,7 +336,7 @@ export function AnalyzeTab({
                 isTrayFull={isTrayFull}
                 horseMemo={horseMemos[toHorseMemoKey(item.horse_name)]}
                 onTogglePin={onToggleCompare}
-                onQuickSearch={onQuickSearch}
+                onOpenProfile={onOpenProfile}
                 onOpenHorseMemo={onOpenHorseMemo}
               />
             ))}

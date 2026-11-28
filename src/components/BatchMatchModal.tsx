@@ -10,12 +10,14 @@ import {
   Square,
   StickyNote,
   Trash2,
+  UserRound,
   Users,
   X,
 } from 'lucide-react';
 import type {
   BatchHorseSummary,
   BatchJockeySummary,
+  EntityProfileTarget,
   SearchEntity,
 } from '../types/keiba';
 import type { HelpTopicId } from '../lib/helpGuide';
@@ -40,8 +42,8 @@ import {
   getFrameColorStyle,
 } from '../lib/format';
 import { MAX_COMPARE_ITEMS } from '../lib/storage';
-import { HelpIconButton } from './HelpGuideModal';
-import { DataLossNoticeBox } from './HorseMemoModal';
+import { HelpIconButton } from './HelpIconButton';
+import { DataLossNoticeBox } from './DataLossNoticeBox';
 
 export type BatchModalTab = 'horses' | 'jockeys' | 'board';
 
@@ -61,6 +63,7 @@ interface BatchMatchModalProps {
   onAddToCompare: (resultIds: number[], horseNames: string[]) => void;
   onSaveBoard: (board: PredictionBoard) => void;
   onDeleteBoard: (boardId: string) => void;
+  onOpenProfile: (target: EntityProfileTarget) => void;
   onOpenHorseMemo: (horseName: string) => void;
   onGoBackupSettings: () => void;
   onOpenHelp: (topic: HelpTopicId) => void;
@@ -91,6 +94,7 @@ export function BatchMatchModal({
   onAddToCompare,
   onSaveBoard,
   onDeleteBoard,
+  onOpenProfile,
   onOpenHorseMemo,
   onGoBackupSettings,
   onOpenHelp,
@@ -590,9 +594,20 @@ export function BatchMatchModal({
                                 {entry.horseNo}
                               </span>
                             )}
-                            <span className="truncate text-xs font-bold text-slate-900 dark:text-white">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenProfile({
+                                  type: 'horse',
+                                  name: entry.horseName,
+                                  id: entry.horseId ?? undefined,
+                                })
+                              }
+                              title={`${entry.horseName}のプロフィール・全G1成績を見る`}
+                              className="truncate text-left text-xs font-bold text-slate-900 underline decoration-slate-300 decoration-dotted underline-offset-2 hover:text-emerald-700 dark:text-white dark:decoration-slate-600 dark:hover:text-emerald-300"
+                            >
                               {entry.horseName}
-                            </span>
+                            </button>
                           </div>
 
                           <div className="flex shrink-0 items-center gap-1">
@@ -626,9 +641,20 @@ export function BatchMatchModal({
                         {/* 騎手・斤量・永続馬メモ抜粋 */}
                         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-500 dark:text-slate-400">
                           {entry.jockeyName && (
-                            <span className="font-semibold text-slate-700 dark:text-slate-300">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onOpenProfile({
+                                  type: 'jockey',
+                                  name: entry.jockeyName!,
+                                  id: entry.jockeyId ?? undefined,
+                                })
+                              }
+                              title={`${entry.jockeyName}のプロフィール・全G1成績を見る`}
+                              className="font-semibold text-sky-700 underline decoration-sky-300 decoration-dotted underline-offset-2 hover:text-sky-600 dark:text-sky-300"
+                            >
                               {entry.jockeyName}
-                            </span>
+                            </button>
                           )}
                           {entry.weightCarried !== null && (
                             <span className="tabular-nums">
@@ -912,18 +938,35 @@ export function BatchMatchModal({
                         </div>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => onOpenHorseMemo(horse.horseName)}
-                        aria-label={`${horse.horseName}の馬メモを編集`}
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition active:scale-95 ${
-                          savedMemo
-                            ? 'border-amber-400 bg-amber-50 text-amber-700 dark:border-amber-500/50 dark:bg-amber-500/20 dark:text-amber-300'
-                            : 'border-slate-200 bg-white text-slate-400 hover:border-amber-300 hover:text-amber-600 dark:border-slate-700 dark:bg-slate-900'
-                        }`}
-                      >
-                        <StickyNote className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="flex shrink-0 flex-col gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenProfile({
+                              type: 'horse',
+                              name: horse.horseName,
+                              id: horse.horseId,
+                            })
+                          }
+                          aria-label={`${horse.horseName}のプロフィールを見る`}
+                          title="プロフィール・全G1成績を見る"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-emerald-700 transition hover:border-emerald-400 hover:bg-emerald-50 active:scale-95 dark:border-slate-700 dark:bg-slate-900 dark:text-emerald-300"
+                        >
+                          <UserRound className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenHorseMemo(horse.horseName)}
+                          aria-label={`${horse.horseName}の馬メモを編集`}
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition active:scale-95 ${
+                            savedMemo
+                              ? 'border-amber-400 bg-amber-50 text-amber-700 dark:border-amber-500/50 dark:bg-amber-500/20 dark:text-amber-300'
+                              : 'border-slate-200 bg-white text-slate-400 hover:border-amber-300 hover:text-amber-600 dark:border-slate-700 dark:bg-slate-900'
+                          }`}
+                        >
+                          <StickyNote className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -983,12 +1026,14 @@ export function BatchMatchModal({
                             <td className="px-2.5 py-2 text-left font-bold whitespace-nowrap">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  onApplyJockeyFilter([
-                                    { id: j.jockeyId, name: j.jockeyName },
-                                  ]);
-                                  onClose();
-                                }}
+                                onClick={() =>
+                                  onOpenProfile({
+                                    type: 'jockey',
+                                    name: j.jockeyName,
+                                    id: j.jockeyId,
+                                  })
+                                }
+                                title={`${j.jockeyName}のプロフィール・全G1成績を見る`}
                                 className="text-sky-700 underline decoration-sky-300 decoration-dotted underline-offset-2 hover:text-sky-600 dark:text-sky-300"
                               >
                                 {j.jockeyName}

@@ -188,6 +188,25 @@ export interface BatchJockeySummary {
   allShows3: number;
 }
 
+export interface EntityProfileTarget {
+  type: 'horse' | 'jockey';
+  name: string;
+  id?: number;
+}
+
+export interface EntityProfileData {
+  type: 'horse' | 'jockey';
+  id: number | null;
+  name: string;
+  summary: AggregateStats & { bestFinish: number | null };
+  byPlace: TrendBucketRow[];
+  byDistanceBand: TrendBucketRow[];
+  byTrackCondition: TrendBucketRow[];
+  byRunningStyle: TrendBucketRow[];
+  byFrameBand: TrendBucketRow[];
+  history: RaceResult[];
+}
+
 export interface ManifestMasterInfo {
   file: string;
   hash?: string;
