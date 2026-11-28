@@ -6,9 +6,11 @@ import {
   Info,
   LayoutList,
   Layers,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { resolveAssetUrl } from '../lib/db';
+import { GEMINI_OFFICIAL_LINKS } from '../lib/helpGuide';
 
 interface GuideStep {
   step: number;
@@ -28,6 +30,7 @@ const API_KEY_GUIDE_STEPS: readonly GuideStep[] = [
     description:
       '下のボタンから Google AI Studio を新規タブで開き、画面の「Get started」をタップします。',
     image: 'images/api-guide/step01.webp',
+    tip: 'クレジットカードの登録は一切不要です。Google アカウントだけで「Free Tier（無料枠）」のキーを発行でき、請求先を紐づけない限り料金は発生しません。',
     actionUrl: 'https://aistudio.google.com/welcome',
     actionLabel: 'Google AI Studio を開く',
   },
@@ -98,8 +101,9 @@ const API_KEY_GUIDE_STEPS: readonly GuideStep[] = [
     description:
       '右下の「鍵をコピー」をタップし、このアプリの「Gemini APIキー」入力欄へ貼り付けて保存すれば完了です！',
     image: 'images/api-guide/step10.webp',
+    tip: '無料枠の上限に達しても自動で有料化されることはなく、一時的な制限エラー（429）になるだけです。1分制限は約30〜60秒、1日上限も毎日17:00頃（日本時間）に自動リセットされます。',
     warning:
-      '作成後、APIキー一覧の「請求階層」が『無料枠』（「お支払い情報を設定」と表示された状態）になっているか確認してください。「お支払い情報を設定」は押さないでください（押すと従量課金 Tier 1 へ切り替わります）。',
+      '作成後、APIキー一覧の「請求階層」が『無料枠』（「お支払い情報を設定」と表示された状態）になっているか確認してください。「お支払い情報を設定」は押さないでください（請求先アカウントを紐づけない限り課金ゼロです）。',
   },
 ];
 
@@ -295,6 +299,29 @@ export function ApiKeyGuideModal({ open, onClose }: ApiKeyGuideModalProps) {
                   <p>{current.warning}</p>
                 </div>
               )}
+
+              {isLast && (
+                <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-500/30 dark:bg-emerald-950/25">
+                  <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold text-emerald-900 dark:text-emerald-200">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                    <span>Google 公式ドキュメント（無料枠・制限仕様）</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {GEMINI_OFFICIAL_LINKS.map((link) => (
+                      <a
+                        key={link.url}
+                        href={link.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-sky-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-50 dark:border-sky-500/30 dark:bg-slate-950/80 dark:text-sky-300"
+                      >
+                        <span className="min-w-0 truncate">{link.label}</span>
+                        <ExternalLink className="h-3 w-3 shrink-0" />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* 下部ナビゲーション（前へ / 次へ） */}
@@ -366,6 +393,30 @@ export function ApiKeyGuideModal({ open, onClose }: ApiKeyGuideModalProps) {
                 )}
               </article>
             ))}
+
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-500/30 dark:bg-emerald-950/25">
+              <div className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>無料枠で安心・Google 公式根拠リンク</span>
+              </div>
+              <p className="text-[11px] leading-relaxed text-slate-700 dark:text-slate-300">
+                クレカ未登録のまま発行される Free Tier は自動課金ゼロです。上限超過時も一時停止（429エラー）になるだけで、1分制限は約30〜60秒・1日上限も毎日17:00頃（日本時間）に自動リセットされます。
+              </p>
+              <div className="mt-2 space-y-1.5">
+                {GEMINI_OFFICIAL_LINKS.map((link) => (
+                  <a
+                    key={link.url}
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-sky-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-sky-800 hover:bg-sky-50 dark:border-sky-500/30 dark:bg-slate-950/80 dark:text-sky-300"
+                  >
+                    <span className="min-w-0 truncate">{link.label}</span>
+                    <ExternalLink className="h-3 w-3 shrink-0" />
+                  </a>
+                ))}
+              </div>
+            </div>
 
             <button
               type="button"

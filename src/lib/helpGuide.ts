@@ -17,11 +17,58 @@ export interface HelpJumpTarget {
   label: string;
 }
 
+export interface HelpExternalLink {
+  label: string;
+  sublabel?: string;
+  url: string;
+}
+
 export interface HelpPoint {
   heading: string;
   body: string;
   example?: string;
+  links?: readonly HelpExternalLink[];
 }
+
+export const GEMINI_OFFICIAL_LINKS: readonly HelpExternalLink[] = [
+  {
+    label: 'Google 公式：Gemini API 料金表（Free Tier の明記）',
+    sublabel: 'ai.google.dev/gemini-api/docs/pricing',
+    url: 'https://ai.google.dev/gemini-api/docs/pricing',
+  },
+  {
+    label: 'Google 公式：無料枠のレート制限・リセット仕様',
+    sublabel: 'ai.google.dev/gemini-api/docs/rate-limits',
+    url: 'https://ai.google.dev/gemini-api/docs/rate-limits',
+  },
+  {
+    label: 'Google AI Studio（自分の無料枠・Tier 確認画面）',
+    sublabel: 'aistudio.google.com',
+    url: 'https://aistudio.google.com/',
+  },
+];
+
+export const FREE_TIER_ASSURANCE_POINTS: readonly {
+  num: string;
+  title: string;
+  body: string;
+}[] = [
+  {
+    num: '1',
+    title: 'クレジットカード登録不要（自動課金ゼロの仕組み）',
+    body: 'Google AI Studio で取得した初期状態の API キーは「Free Tier（無料枠）」として発行されます。ご自身で Google Cloud の請求先アカウント（クレジットカード）を紐づけない限り、構造上、料金が請求されることは一切ありません。',
+  },
+  {
+    num: '2',
+    title: '上限に達しても「一時停止（エラー表示）」になるだけ',
+    body: '1分間（RPM）または1日（RPD）の無料リクエスト上限を超えた場合でも、自動で有料枠へ切り替わって課金されることはなく、一時的な制限エラー（429）が返るだけです。',
+  },
+  {
+    num: '3',
+    title: '時間経過で自動回復（週末の予想利用なら十分な枠）',
+    body: '1分間の制限は約30〜60秒で回復し、1日の上限も毎日17:00頃（日本時間／米国太平洋時間 0:00）に自動リセットされます。Keiba Lab は生データではなく軽量な集計JSONのみを送信するため、無料枠（Flash-Lite / Flash 系）でも週末のG1予想には十分すぎる回数を利用できます。',
+  },
+];
 
 export interface HelpTopic {
   id: HelpTopicId;
@@ -301,13 +348,18 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
     id: 'settings_db',
     shortTitle: '設定・DB',
     title: '設定・DB・APIキーの仕組み',
-    subtitle: 'ブラウザ完結で高速＆安全に動かす設計',
+    subtitle: 'ブラウザ完結＆無料枠前提で安心・高速に動かす設計',
     badge: '設定・DB',
     jumpTarget: { tab: 'settings', label: '設定・DBタブを開く' },
     points: [
       {
-        heading: 'Gemini APIキー（BYOK・無料枠利用可）',
-        body: 'APIキーはあなたの端末ブラウザ内（localStorage）だけに保存され、Google Gemini API へ直接送信されます。設定タブ内に全10画面の画像付き取得ガイドと誤課金防止の注意点を用意しています。',
+        heading: '無料枠（Free Tier）で安心・勝手に課金されない根拠',
+        body: '① クレジットカード登録不要で、ご自身で請求先を紐づけない限り構造上いっさい課金されません。② 上限超過時も自動で有料枠へ昇格せず、一時的な制限エラー（429）で止まるだけです。③ 1分制限は約30〜60秒、1日上限も毎日17:00頃（日本時間／米国太平洋時間0:00）に自動リセットされ、軽量JSON送信のため週末のG1予想には十分な回数を使えます。',
+        links: GEMINI_OFFICIAL_LINKS,
+      },
+      {
+        heading: 'Gemini APIキーの安全な保存（BYOK）',
+        body: 'APIキーはあなたの端末ブラウザ内（localStorage）だけに保存され、Google Gemini API へ直接送信されます。設定タブ内に全10画面の画像付き取得ガイドを用意しています。',
       },
       {
         heading: 'SQLite チャンク分割とキャッシュ',

@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BookOpen,
   Compass,
+  ExternalLink,
   HelpCircle,
   Map as MapIcon,
   X,
@@ -241,6 +242,22 @@ export function HelpGuideModal({
                     <p className="mt-1.5 rounded-lg bg-white px-2.5 py-1.5 text-[11px] leading-relaxed text-emerald-800 ring-1 ring-emerald-200/80 dark:bg-slate-950/70 dark:text-emerald-300 dark:ring-emerald-500/25">
                       {pt.example}
                     </p>
+                  )}
+                  {pt.links && pt.links.length > 0 && (
+                    <div className="mt-2 space-y-1.5">
+                      {pt.links.map((link) => (
+                        <a
+                          key={link.url}
+                          href={link.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center justify-between gap-2 rounded-lg border border-sky-200/90 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-sky-800 transition hover:border-sky-300 hover:bg-sky-50/70 dark:border-sky-500/30 dark:bg-slate-950/70 dark:text-sky-300 dark:hover:bg-sky-500/10"
+                        >
+                          <span className="min-w-0 truncate">{link.label}</span>
+                          <ExternalLink className="h-3 w-3 shrink-0" />
+                        </a>
+                      ))}
+                    </div>
                   )}
                 </article>
               ))}

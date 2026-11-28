@@ -22,6 +22,7 @@ import {
   RefreshCw,
   Save,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
   Sun,
   Trash2,
@@ -37,7 +38,11 @@ import {
   type GeminiConfig,
 } from '../lib/gemini';
 import type { FeedbackCategory } from '../lib/feedback';
-import type { HelpTopicId } from '../lib/helpGuide';
+import {
+  FREE_TIER_ASSURANCE_POINTS,
+  GEMINI_OFFICIAL_LINKS,
+  type HelpTopicId,
+} from '../lib/helpGuide';
 import { formatFileSize } from '../lib/format';
 import { ApiKeyGuideModal } from './ApiKeyGuideModal';
 import { HelpIconButton } from './HelpGuideModal';
@@ -385,6 +390,61 @@ export function SettingsTab({
           open={geminiOpen}
           onToggle={() => setGeminiOpen((prev) => !prev)}
         >
+          {/* 安心ガイド：無料枠で勝手に課金されない3つの根拠 ＋ Google公式ドキュメントリンク */}
+          <div className="mb-3.5 rounded-2xl border border-emerald-200/90 bg-emerald-50/60 p-3 dark:border-emerald-500/30 dark:bg-emerald-950/25">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>無料枠で安心・勝手に課金されません</span>
+              </div>
+              <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[9px] font-bold text-white dark:bg-emerald-500 dark:text-slate-950">
+                クレカ不要・自動課金ゼロ
+              </span>
+            </div>
+
+            <ol className="mt-2 space-y-2 text-[11px] leading-relaxed text-slate-700 dark:text-slate-300">
+              {FREE_TIER_ASSURANCE_POINTS.map((pt) => (
+                <li
+                  key={pt.num}
+                  className="flex items-start gap-2 rounded-xl bg-white/85 p-2 ring-1 ring-emerald-200/60 dark:bg-slate-950/60 dark:ring-emerald-500/20"
+                >
+                  <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-[10px] font-extrabold text-white dark:bg-emerald-500 dark:text-slate-950">
+                    {pt.num}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold text-slate-900 dark:text-slate-100">
+                      {pt.title}
+                    </div>
+                    <p className="mt-0.5 text-[10.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+                      {pt.body}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+
+            {/* Google 公式ドキュメント根拠リンク */}
+            <div className="mt-2.5 border-t border-emerald-200/80 pt-2.5 dark:border-emerald-500/25">
+              <div className="mb-1.5 text-[10px] font-bold text-emerald-900/90 dark:text-emerald-300">
+                Google 公式ドキュメントで根拠を確認する
+              </div>
+              <div className="space-y-1.5">
+                {GEMINI_OFFICIAL_LINKS.map((link) => (
+                  <a
+                    key={link.url}
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-sky-200/90 bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-sky-800 transition hover:border-sky-300 hover:bg-sky-50/70 active:scale-[0.99] dark:border-sky-500/30 dark:bg-slate-950/75 dark:text-sky-300 dark:hover:bg-sky-500/10"
+                  >
+                    <span className="min-w-0 truncate">{link.label}</span>
+                    <ExternalLink className="h-3 w-3 shrink-0" />
+                  </a>
+                ))}
+              </div>
+            </div>
+          </div>
+
           {/* APIキー設定領域: 保存済み時は自動折りたたみ＆平文表示なし */}
           {hasSavedKey ? (
             <div className="space-y-2.5">
