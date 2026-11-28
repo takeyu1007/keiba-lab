@@ -730,10 +730,10 @@ const GEMINI_MACRO_SYSTEM_PROMPT = [
   '3. 全行の単なる読み上げではなく、全体ベースラインとの差や回収率の歪みなど、予想の組み立てに直結する特徴だけを各キー1〜2文で端的に言語化してください。',
   '',
   '【出力方針】',
-  '- strong_patterns: 全体平均と比較して複勝率・勝率・単勝回収率が明確に高い枠順・脚質・人気帯・馬場条件の特徴',
-  '- weak_patterns: 明らかに勝率・複勝率・単勝回収率が落ち込む割引ゾーンや危険パターン',
+  '- strong_patterns: 全体平均と比較して複勝率・勝率・単勝回収率が明確に高い枠順・脚質・人気帯・馬場・性齢・馬体重増減・上がり3F順位・相性の良い騎手の特徴',
+  '- weak_patterns: 明らかに勝率・複勝率・単勝回収率が落ち込む割引ゾーンや危険パターン（枠・脚質・年齢・馬体重増減・上がり順位など）',
   '- upset_conditions: 4番人気以下（中穴〜大穴）や単勝回収率100%超ゾーンから読み取れる、波乱・穴馬激走の傾向や狙い目',
-  '- data_caveats: 母数（出走数）が少ない条件、重/不良馬場のサンプル不足、特定条件への偏りなど判断時に注意すべき統計的補足',
+  '- data_caveats: 母数（出走数）が少ない条件、重/不良馬場や極端な馬体重増減のサンプル不足、特定条件への偏りなど判断時に注意すべき統計的補足',
 ].join('\n');
 
 const MACRO_TREND_RESPONSE_SCHEMA = {
@@ -800,6 +800,11 @@ export function buildCompactMacroPayload(
     byRunningStyle: compactBuckets(trends.runningStyles),
     byPopularity: compactBuckets(trends.popularityBands),
     byTrackCondition: compactBuckets(trends.trackConditions),
+    byAge: compactBuckets(trends.ageBands),
+    bySex: compactBuckets(trends.sexBands),
+    byWeightDiff: compactBuckets(trends.weightDiffBands),
+    byLast3fRank: compactBuckets(trends.last3fRankBands),
+    topJockeys: compactBuckets(trends.topJockeys.slice(0, 6)),
   };
 }
 

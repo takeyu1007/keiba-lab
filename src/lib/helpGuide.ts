@@ -68,9 +68,9 @@ export const SITEMAP_GROUPS: readonly SitemapTabGroup[] = [
         jumpTarget: { tab: 'analyze', subView: 'list', label: '検索を開く' },
       },
       {
-        title: '傾向集計・AI 言語化',
+        title: '傾向集計・開催年表・AI 言語化',
         summary:
-          '現在条件での枠順・脚質・人気帯・馬場別クロス集計と、Gemini AI による4ブロック傾向レポート。',
+          '枠・脚質・人気・馬場・性齢・馬体重増減・上がり3F順位・騎手TOP10の8軸クロス集計と、個別レース開催年表、Gemini AI 4ブロックレポート。',
         helpTopic: 'trends_ai',
         jumpTarget: {
           tab: 'analyze',
@@ -202,8 +202,8 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
   trends_ai: {
     id: 'trends_ai',
     shortTitle: '傾向・AI',
-    title: '傾向集計・AI 言語化の見方',
-    subtitle: '現在条件のクロス集計表と AI 傾向レポート',
+    title: '傾向集計・開催年表・AI の見方',
+    subtitle: '8軸クロス集計・個別レース年表・AI傾向レポート',
     badge: '分析・検索',
     jumpTarget: {
       tab: 'analyze',
@@ -212,8 +212,12 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
     },
     points: [
       {
-        heading: '4つの切り口でリアルタイム集計',
-        body: '現在選択中のレース・フィルタ条件をそのまま引き継ぎ、①枠順別（帯別 ⇔ 1〜8枠別切替）②脚質別 ③人気帯別 ④馬場状態別 の成績を一括算出します。',
+        heading: '基本4軸 ＋ 詳細4軸（計8切り口）',
+        body: '現在選択中のレース・フィルタ条件を引き継ぎ、「基本4軸（枠順帯/1〜8枠・脚質・人気帯・馬場）」と「詳細4軸（性齢別・馬体重増減帯・上がり3F順位・騎手別TOP10）」をリアルタイム集計します。騎手TOP10は騎手名タップでフィルタに追加できます。',
+      },
+      {
+        heading: '個別レース「開催年表」ビュー',
+        body: 'ヘッダー左上から特定のレース（例：有馬記念・ジャパンカップ）を選ぶと、「開催年表」タブで過去10年（新→旧）の馬場・勝ち時計・最速上がり3F・1〜3着馬（人気・脚質・騎手）を一望できます。',
       },
       {
         heading: 'ハイライト（緑色強調）の基準',
@@ -221,11 +225,7 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
       },
       {
         heading: 'AI 傾向言語化の仕組みと4ブロック',
-        body: '生データではなく集計テーブル（十数行の軽量JSON）と条件名だけを Gemini API へ送信します。「好走パターン」「苦戦パターン」「穴馬の激走条件」「データ上の注意点」の4枠で整理されます。',
-      },
-      {
-        heading: '条件変更時の再生成バッジ',
-        body: 'AI生成後にレースやフィルタを変更すると「条件が変更されました（再生成）」バッジが表示されます。ボタンを押すと新条件で再生成できます。',
+        body: '生データではなく8軸の集計サマリー（軽量JSON）と条件名だけを Gemini API へ送信します。「好走パターン」「苦戦パターン」「穴馬の激走条件」「データ上の注意点」の4枠で整理されます。',
       },
     ],
   },

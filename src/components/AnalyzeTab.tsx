@@ -11,6 +11,7 @@ import type {
   FilterState,
   MacroTrendData,
   RaceResult,
+  RaceTimelineEdition,
   SearchEntity,
   SortKey,
 } from '../types/keiba';
@@ -43,6 +44,7 @@ interface AnalyzeTabProps {
   hasMore: boolean;
   subView: AnalyzeSubView;
   macroTrends: MacroTrendData;
+  raceTimeline: RaceTimelineEdition[];
   conditionSummary: string;
   conditionSignature: string;
   geminiConfig: GeminiConfig;
@@ -92,6 +94,7 @@ export function AnalyzeTab({
   hasMore,
   subView,
   macroTrends,
+  raceTimeline,
   conditionSummary,
   conditionSignature,
   geminiConfig,
@@ -192,6 +195,9 @@ export function AnalyzeTab({
             overallStats={stats}
             conditionSummary={conditionSummary}
             conditionSignature={conditionSignature}
+            isRaceFiltered={isRaceFiltered}
+            scopeLabel={scopeLabel}
+            raceTimeline={raceTimeline}
             geminiConfig={geminiConfig}
             analyzing={macroAnalyzing}
             analysisResult={macroResult}
@@ -199,6 +205,8 @@ export function AnalyzeTab({
             analysisError={macroError}
             onRunAnalysis={onRunMacroAnalysis}
             onGoGeminiSettings={onGoGeminiSettings}
+            onQuickSearch={onQuickSearch}
+            onOpenRacePicker={onOpenRacePicker}
             onOpenHelp={onOpenHelp}
           />
         </div>

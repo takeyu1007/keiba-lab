@@ -14,8 +14,11 @@ import type {
   ManifestChunkInfo,
   RaceResult,
   RaceStatSummary,
+  RaceTimelineEdition,
   SearchEntity,
+  TimelinePodiumHorse,
   TrendBucketRow,
+  YearFilter,
 } from '../types/keiba';
 import {
   buildSearchIndex,
@@ -860,13 +863,311 @@ export class KeibaDatabaseEngine {
       }
     }
 
+    // ⑤-A 年齢帯別（2歳 / 3歳 / 4歳 / 5歳 / 6歳以上）
+    const ageExpr = `
+      CASE
+        WHEN r.age = 2 THEN 2
+        WHEN r.age = 3 THEN 3
+        WHEN r.age = 4 THEN 4
+        WHEN r.age = 5 THEN 5
+        ELSE 6
+      END
+    `;
+    const ageMap = runGroupQuery(ageExpr, 'r.age IS NOT NULL AND r.age >= 2');
+    const ageDefs: Array<[number, string, string]> = [
+      [2, 'age_2', '2歳'],
+      [3, 'age_3', '3歳'],
+      [4, 'age_4', '4歳'],
+      [5, 'age_5', '5歳'],
+      [6, 'age_6p', '6歳以上'],
+    ];
+    const ageBands: TrendBucketRow[] = [];
+    for (const [code, key, label] of ageDefs) {
+      const acc = ageMap.get(code);
+      if (acc && acc.total > 0) {
+        ageBands.push(toRow(key, label, acc));
+      }
+    }
+
+    // ⑤-B 性別（牡・セ / 牝）
+    const sexExpr = `
+      CASE
+        WHEN r.sex IN (1, 3) THEN 1
+        WHEN r.sex = 2 THEN 2
+      END
+    `;
+    const sexMap = runGroupQuery(sexExpr, 'r.sex IN (1, 2, 3)');
+    const sexDefs: Array<[number, string, string]> = [
+      [1, 'sex_male', '牡・セ'],
+      [2, 'sex_female', '牝'],
+    ];
+    const sexBands: TrendBucketRow[] = [];
+    for (const [code, key, label] of sexDefs) {
+      const acc = sexMap.get(code);
+      if (acc && acc.total > 0) {
+        sexBands.push(toRow(key, label, acc));
+      }
+    }
+
+    // ⑥ 馬体重増減帯別（計測なし除外）
+    const wDiffExpr = `
+      CASE
+        WHEN r.weight_diff <= -10 THEN 1
+        WHEN r.weight_diff BETWEEN -9 AND -4 THEN 2
+        WHEN r.weight_diff BETWEEN -3 AND 3 THEN 3
+        WHEN r.weight_diff BETWEEN 4 AND 9 THEN 4
+        ELSE 5
+      END
+    `;
+    const wDiffMap = runGroupQuery(wDiffExpr, 'r.weight_diff IS NOT NULL');
+    const wDiffDefs: Array<[number, string, string]> = [
+      [1, 'wdiff_m10', '-10kg以下'],
+      [2, 'wdiff_m9_m4', '-9〜-4kg'],
+      [3, 'wdiff_m3_p3', '-3〜+3kg'],
+      [4, 'wdiff_p4_p9', '+4〜+9kg'],
+      [5, 'wdiff_p10', '+10kg以上'],
+    ];
+    const weightDiffBands: TrendBucketRow[] = [];
+    for (const [code, key, label] of wDiffDefs) {
+      const acc = wDiffMap.get(code);
+      if (acc && acc.total > 0) {
+        weightDiffBands.push(toRow(key, label, acc));
+      }
+    }
+
+    // ⑦ 上がり3F順位別
+    const l3fExpr = `
+      CASE
+        WHEN r.last_3f_rank = 1 THEN 1
+        WHEN r.last_3f_rank BETWEEN 2 AND 3 THEN 2
+        WHEN r.last_3f_rank BETWEEN 4 AND 5 THEN 3
+        ELSE 4
+      END
+    `;
+    const l3fMap = runGroupQuery(
+      l3fExpr,
+      'r.last_3f_rank IS NOT NULL AND r.last_3f_rank >= 1',
+    );
+    const l3fDefs: Array<[number, string, string]> = [
+      [1, 'l3f_1', '上がり1位'],
+      [2, 'l3f_2_3', '上がり2〜3位'],
+      [3, 'l3f_4_5', '上がり4〜5位'],
+      [4, 'l3f_6p', '上がり6位以下'],
+    ];
+    const last3fRankBands: TrendBucketRow[] = [];
+    for (const [code, key, label] of l3fDefs) {
+      const acc = l3fMap.get(code);
+      if (acc && acc.total > 0) {
+        last3fRankBands.push(toRow(key, label, acc));
+      }
+    }
+
+    // ⑧ 騎手別成績 TOP10（複勝数→勝利数→2着数→出走数降順、上位10名のみマスタJOIN）
+    const jockeyWhere = whereSql
+      ? `${whereSql} AND r.jockey_id IS NOT NULL`
+      : 'WHERE r.jockey_id IS NOT NULL';
+    const jockeySql = `
+      SELECT
+        p.jockey_id,
+        mj.jockey_name,
+        p.total,
+        p.wins,
+        p.seconds,
+        p.thirds,
+        p.others,
+        p.win_odds_sum
+      FROM (
+        SELECT
+          r.jockey_id,
+          COUNT(*) AS total,
+          SUM(CASE WHEN r.finish_order = 1 THEN 1 ELSE 0 END) AS wins,
+          SUM(CASE WHEN r.finish_order = 2 THEN 1 ELSE 0 END) AS seconds,
+          SUM(CASE WHEN r.finish_order = 3 THEN 1 ELSE 0 END) AS thirds,
+          SUM(CASE WHEN r.finish_order >= 4 THEN 1 ELSE 0 END) AS others,
+          SUM(CASE WHEN r.finish_order <= 3 THEN 1 ELSE 0 END) AS shows3,
+          SUM(CASE WHEN r.finish_order = 1 THEN COALESCE(r.odds, 0) ELSE 0 END) AS win_odds_sum
+        FROM all_race_results r
+        ${jockeyWhere}
+        GROUP BY r.jockey_id
+        ORDER BY shows3 DESC, wins DESC, seconds DESC, total DESC
+        LIMIT 10
+      ) p
+      JOIN master.master_jockeys mj ON p.jockey_id = mj.jockey_id
+      ORDER BY p.shows3 DESC, p.wins DESC, p.seconds DESC, p.total DESC;
+    `;
+    const topJockeys: TrendBucketRow[] = [];
+    const jStmt = this.mainDb.prepare(jockeySql);
+    try {
+      jStmt.bind(params);
+      while (jStmt.step()) {
+        const obj = jStmt.getAsObject();
+        topJockeys.push(
+          toRow(`jockey_${Number(obj.jockey_id)}`, String(obj.jockey_name), {
+            total: Number(obj.total ?? 0),
+            wins: Number(obj.wins ?? 0),
+            seconds: Number(obj.seconds ?? 0),
+            thirds: Number(obj.thirds ?? 0),
+            others: Number(obj.others ?? 0),
+            winOddsSum: Number(obj.win_odds_sum ?? 0),
+          }),
+        );
+      }
+    } finally {
+      jStmt.free();
+    }
+
     return {
       frameBands,
       frames,
       runningStyles,
       popularityBands,
       trackConditions,
+      ageBands,
+      sexBands,
+      weightDiffBands,
+      last3fRankBands,
+      topJockeys,
     };
+  }
+
+  /**
+   * 個別レース選択時の「開催年表（過去10年トレンド）」をレース単位で高速集計する
+   * （馬別の絞り込み条件に影響されず、そのレースの1〜3着・勝ち時計・最速上がりを正しく再現）
+   */
+  queryRaceTimeline(
+    raceNameId: number,
+    yearFilter: YearFilter,
+    maxYear: number,
+  ): RaceTimelineEdition[] {
+    const conds: string[] = ['r.race_name_id = ?'];
+    const params: SqlValue[] = [raceNameId];
+    appendYearConditions(yearFilter, maxYear, conds, params);
+    const whereClause = `WHERE ${conds.join(' AND ')}`;
+
+    const editionsSql = `
+      SELECT
+        r.race_id,
+        r.race_year,
+        MIN(r.race_date) AS race_date,
+        MIN(r.place) AS place,
+        MIN(r.surface) AS surface,
+        MIN(r.distance) AS distance,
+        MIN(r.track_condition) AS track_condition,
+        COUNT(*) AS head_count,
+        MIN(CASE WHEN r.finish_order = 1 THEN r.finish_time END) AS win_time,
+        MIN(r.last_3f) AS fastest_last_3f
+      FROM all_race_results r
+      ${whereClause}
+      GROUP BY r.race_id, r.race_year
+      ORDER BY r.race_year DESC, race_date DESC;
+    `;
+
+    const editionMap = new Map<number, RaceTimelineEdition>();
+    const editions: RaceTimelineEdition[] = [];
+
+    const edStmt = this.mainDb.prepare(editionsSql);
+    try {
+      edStmt.bind(params);
+      while (edStmt.step()) {
+        const obj = edStmt.getAsObject();
+        const raceId = Number(obj.race_id);
+        const winTime =
+          obj.win_time === null || obj.win_time === undefined
+            ? null
+            : Number(obj.win_time);
+        const fastestLast3f =
+          obj.fastest_last_3f === null || obj.fastest_last_3f === undefined
+            ? null
+            : Number(obj.fastest_last_3f);
+        const placeCode = Number(obj.place);
+        const surfaceCode = Number(obj.surface);
+        const trackCode = Number(obj.track_condition);
+
+        const edition: RaceTimelineEdition = {
+          raceId,
+          raceYear: Number(obj.race_year),
+          raceDate: decodeRaceDate(Number(obj.race_date)),
+          place: PLACE_LABELS[placeCode] ?? String(placeCode),
+          surface: SURFACE_LABELS[surfaceCode] ?? String(surfaceCode),
+          distance: Number(obj.distance),
+          trackCondition: TRACK_CONDITION_LABELS[trackCode] ?? String(trackCode),
+          headCount: Number(obj.head_count ?? 0),
+          winTime,
+          winTimeStr: decodeFinishTime(winTime),
+          fastestLast3f,
+          first: null,
+          second: null,
+          third: null,
+        };
+        editionMap.set(raceId, edition);
+        editions.push(edition);
+      }
+    } finally {
+      edStmt.free();
+    }
+
+    if (editions.length === 0) return [];
+
+    const podiumSql = `
+      SELECT
+        r.race_id,
+        r.id,
+        r.finish_order,
+        r.frame_no,
+        r.popularity,
+        r.odds,
+        r.running_style,
+        mh.horse_name,
+        mj.jockey_name
+      FROM all_race_results r
+      JOIN master.master_horses mh ON r.horse_id = mh.horse_id
+      LEFT JOIN master.master_jockeys mj ON r.jockey_id = mj.jockey_id
+      ${whereClause} AND r.finish_order IN (1, 2, 3)
+      ORDER BY r.race_year DESC, r.finish_order ASC, r.horse_no ASC;
+    `;
+
+    const podStmt = this.mainDb.prepare(podiumSql);
+    try {
+      podStmt.bind(params);
+      while (podStmt.step()) {
+        const obj = podStmt.getAsObject();
+        const edition = editionMap.get(Number(obj.race_id));
+        if (!edition) continue;
+
+        const styleCode =
+          obj.running_style === null || obj.running_style === undefined
+            ? null
+            : Number(obj.running_style);
+        const horse: TimelinePodiumHorse = {
+          id: Number(obj.id),
+          horseName: String(obj.horse_name),
+          popularity:
+            obj.popularity === null || obj.popularity === undefined
+              ? null
+              : Number(obj.popularity),
+          odds:
+            obj.odds === null || obj.odds === undefined
+              ? null
+              : Number(obj.odds),
+          runningStyle:
+            styleCode !== null ? (RUNNING_STYLE_LABELS[styleCode] ?? null) : null,
+          jockey:
+            obj.jockey_name === null || obj.jockey_name === undefined
+              ? null
+              : String(obj.jockey_name),
+          frameNo: Number(obj.frame_no),
+        };
+
+        const fin = Number(obj.finish_order);
+        if (fin === 1 && !edition.first) edition.first = horse;
+        else if (fin === 2 && !edition.second) edition.second = horse;
+        else if (fin === 3 && !edition.third) edition.third = horse;
+      }
+    } finally {
+      podStmt.free();
+    }
+
+    return editions;
   }
 
   /**
@@ -1185,34 +1486,7 @@ function buildWhereClause(
     }
   }
 
-  if (filters.year.type === 'recent3' && maxYear > 0) {
-    conditions.push('r.race_year >= ?');
-    params.push(maxYear - 2);
-  } else if (filters.year.type === 'recent5' && maxYear > 0) {
-    conditions.push('r.race_year >= ?');
-    params.push(maxYear - 4);
-  } else if (filters.year.type === 'recent10' && maxYear > 0) {
-    conditions.push('r.race_year >= ?');
-    params.push(maxYear - 9);
-  } else if (filters.year.type === 'range') {
-    const { from, to } = filters.year;
-    if (from !== null && to !== null) {
-      const low = Math.min(from, to);
-      const high = Math.max(from, to);
-      conditions.push('r.race_year BETWEEN ? AND ?');
-      params.push(low, high);
-    } else if (from !== null) {
-      conditions.push('r.race_year >= ?');
-      params.push(from);
-    } else if (to !== null) {
-      conditions.push('r.race_year <= ?');
-      params.push(to);
-    }
-  } else if (filters.year.type === 'years' && filters.year.years.length > 0) {
-    const placeholders = filters.year.years.map(() => '?').join(', ');
-    conditions.push(`r.race_year IN (${placeholders})`);
-    params.push(...filters.year.years);
-  }
+  appendYearConditions(filters.year, maxYear, conditions, params);
 
   if (filters.frameBands.length > 0) {
     const frameOr: string[] = [];
@@ -1258,6 +1532,42 @@ function buildWhereClause(
   const whereSql =
     conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   return { whereSql, params };
+}
+
+function appendYearConditions(
+  yearFilter: YearFilter,
+  maxYear: number,
+  conditions: string[],
+  params: SqlValue[],
+): void {
+  if (yearFilter.type === 'recent3' && maxYear > 0) {
+    conditions.push('r.race_year >= ?');
+    params.push(maxYear - 2);
+  } else if (yearFilter.type === 'recent5' && maxYear > 0) {
+    conditions.push('r.race_year >= ?');
+    params.push(maxYear - 4);
+  } else if (yearFilter.type === 'recent10' && maxYear > 0) {
+    conditions.push('r.race_year >= ?');
+    params.push(maxYear - 9);
+  } else if (yearFilter.type === 'range') {
+    const { from, to } = yearFilter;
+    if (from !== null && to !== null) {
+      const low = Math.min(from, to);
+      const high = Math.max(from, to);
+      conditions.push('r.race_year BETWEEN ? AND ?');
+      params.push(low, high);
+    } else if (from !== null) {
+      conditions.push('r.race_year >= ?');
+      params.push(from);
+    } else if (to !== null) {
+      conditions.push('r.race_year <= ?');
+      params.push(to);
+    }
+  } else if (yearFilter.type === 'years' && yearFilter.years.length > 0) {
+    const placeholders = yearFilter.years.map(() => '?').join(', ');
+    conditions.push(`r.race_year IN (${placeholders})`);
+    params.push(...yearFilter.years);
+  }
 }
 
 function buildOrderByClause(

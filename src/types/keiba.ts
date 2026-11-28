@@ -120,6 +120,38 @@ export interface MacroTrendData {
   runningStyles: TrendBucketRow[];
   popularityBands: TrendBucketRow[];
   trackConditions: TrendBucketRow[];
+  ageBands: TrendBucketRow[];
+  sexBands: TrendBucketRow[];
+  weightDiffBands: TrendBucketRow[];
+  last3fRankBands: TrendBucketRow[];
+  topJockeys: TrendBucketRow[];
+}
+
+export interface TimelinePodiumHorse {
+  id: number;
+  horseName: string;
+  popularity: number | null;
+  odds: number | null;
+  runningStyle: string | null;
+  jockey: string | null;
+  frameNo: number;
+}
+
+export interface RaceTimelineEdition {
+  raceId: number;
+  raceYear: number;
+  raceDate: string;
+  place: string;
+  surface: string;
+  distance: number;
+  trackCondition: string;
+  headCount: number;
+  winTime: number | null;
+  winTimeStr: string | null;
+  fastestLast3f: number | null;
+  first: TimelinePodiumHorse | null;
+  second: TimelinePodiumHorse | null;
+  third: TimelinePodiumHorse | null;
 }
 
 export interface ManifestMasterInfo {

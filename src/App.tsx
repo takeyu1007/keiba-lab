@@ -7,6 +7,7 @@ import type {
   FilterState,
   MacroTrendData,
   RaceResult,
+  RaceTimelineEdition,
 } from './types/keiba';
 import {
   GRADE_LABELS,
@@ -76,6 +77,11 @@ const EMPTY_MACRO_TRENDS: MacroTrendData = {
   runningStyles: [],
   popularityBands: [],
   trackConditions: [],
+  ageBands: [],
+  sexBands: [],
+  weightDiffBands: [],
+  last3fRankBands: [],
+  topJockeys: [],
 };
 
 const DISTANCE_BAND_LABELS: Record<string, string> = {
@@ -668,6 +674,23 @@ export function App() {
     return engine.queryMacroTrends(filters, metadata.maxYear);
   }, [filters, metadata, engineTick, analyzeSubView]);
 
+  const raceTimeline = useMemo<RaceTimelineEdition[]>(() => {
+    const engine = engineRef.current;
+    if (
+      !engine ||
+      !metadata ||
+      analyzeSubView !== 'trends' ||
+      filters.raceNameId === null
+    ) {
+      return [];
+    }
+    return engine.queryRaceTimeline(
+      filters.raceNameId,
+      filters.year,
+      metadata.maxYear,
+    );
+  }, [filters.raceNameId, filters.year, metadata, engineTick, analyzeSubView]);
+
   const handleRunMacroAnalysis = useCallback(async () => {
     const engine = engineRef.current;
     if (!engine || !metadata || !geminiConfig.apiKey.trim()) return;
@@ -763,6 +786,7 @@ export function App() {
                   hasMore={rows.length < stats.total}
                   subView={analyzeSubView}
                   macroTrends={macroTrends}
+                  raceTimeline={raceTimeline}
                   conditionSummary={conditionSummary}
                   conditionSignature={macroConditionSig}
                   geminiConfig={geminiConfig}
