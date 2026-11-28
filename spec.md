@@ -53,8 +53,12 @@
 
 ### Phase 2（G1全レース拡大）
 
-* `data/csv/` に過去10年分のG1全レースCSV（約4,000レコード）を追加して `build_db.py` を再実行（外部CSVの標準化前処理・複数CSVの重複排除マージ対応含む）。
-* 分析ヘッダー左上のレーススコープ表示を「レース切替ピッカー（全レース横断／グレード別／個別レース）」へ拡張し、グレード・競馬場・芝/ダート・距離帯の絞り込みUIを追加。
+* **Step 2-A（JRA平地G1 全24レース・10年分データ統合：完了）:**
+  * ハイブリッド公開データソース構成（Kaggle ② `takamotoki/jra-horse-racing-dataset` [CC BY 4.0]：2016/01〜2021/07 ＋ Kaggle ① `Japan Horse Racing Data 2010-2025` [CC0] ＆ 公開G1スケジュールマスター `data/master/g1_schedule_2021_2025.csv`：2021/08〜2025/12）から、変換スクリプト `scripts/build_g1_from_kaggle.py` により `data/csv/g1_2016_2025.csv`（236開催・3,945レコード）を生成。
+  * 自動バリデーション（`scripts/validate_csv.py`）およびローカル検算専用スクリプト（`scripts/verify_against_local_gt.py`、二次配布NGの `work/公開禁止` JRA-VANデータは検算のみに使用し一切転用・コミットしない）で全236レース・3,945頭の差分0を確認済み。
+  * CC BY 4.0 / CC0 の出典・ライセンス表記をアプリ共通フッターおよび `README.md` に明記。
+* **Step 2-B（レース・コース軸の絞り込みUI拡張：次期スコープ）:**
+  * 分析ヘッダー左上のレーススコープ表示を「レース切替ピッカー（全レース横断／グレード別／個別レース）」へ拡張し、グレード・競馬場・芝/ダート・距離帯の絞り込みUIを追加。
 
 ### Phase 3（マクロ傾向分析・検索タグ拡張・カスタム指数・自然言語フィルタ）
 
@@ -71,12 +75,16 @@
 
 ## 4. データベース設計（軽量化・スケーラビリティ対応）
 
-### 4.1 中間CSV（原本フォーマット：`data/csv/*.csv`）
+### 4.1 中間CSV（原本フォーマット：`data/csv/*.csv`）とデータソース運用方針
 
 人間やAIが編集・確認しやすいよう、中間CSVは日本語文字列のまま管理する。
 
 * **必須カラム（26列）：** `id, race_date, race_year, race_name, grade, place, surface, distance, turn, track_condition, weather, frame_no, horse_no, horse_name, sex_age, jockey, weight_carried, horse_weight, weight_diff, finish_order, finish_time, last_3f, passing_order, running_style, popularity, odds`
 * **任意カラム：** `finish_time_str`（人間確認用。ビルド時は `finish_time` 秒数のみをSQLiteへ格納し、表示文字列はフロントエンドで生成する）
+* **ハイブリッドデータソース構成（`scripts/build_g1_from_kaggle.py`）：**
+  * **2016年1月〜2021年7月:** Kaggle `takamotoki/jra-horse-racing-dataset`（CC BY 4.0）から平地G1を抽出し標準26列へ正規化（略称レース名の正式名称化・脚質算出等）。利用要件に基づきアプリ共通フッターおよび `README.md` に出典・CC BY 4.0・改変利用の旨を明記する。
+  * **2021年8月〜2025年12月:** Kaggle `Japan Horse Racing Data 2010-2025`（CC0）の `keiba_results.csv` / `keiba_races.csv` に、公開事実情報に基づくG1開催日程マスター（`data/master/g1_schedule_2021_2025.csv`）を結合して標準26列へ正規化（2025年はKaggle①収録上限の12月21日朝日杯FSまで）。
+  * **検算専用ルール（`work/公開禁止`）：** ローカル検証用の JRA-VAN Data Lab 由来ファイル（`work/公開禁止/`、`.gitignore` 除外）は二次配布禁止規定に従い、変換・配信・コミットには一切使用せず、`scripts/verify_against_local_gt.py` による整合性検算（馬名9文字切り詰め前方一致許容、その他全項目差分0確認）のみに使用する。
 
 ### 4.2 本番SQLiteの軽量化設計（`scripts/build_db.py` 出力）
 
@@ -88,9 +96,9 @@ PRAGMA page_size = 4096;
 VACUUM;
 ```
 
-#### ① マスタDB（`public/data/master.sqlite`）
+#### ① マスタDB（`public/data/master.sqlite`）と永続ID辞書（`data/master_dict.json`）
 
-重複の多い文字列を正規化して整数IDを付与する。
+重複の多い文字列を正規化して整数IDを付与する。ID割り当ては `data/master_dict.json` に永続化して次回ビルド時に再利用（新規名称のみ末尾採番）することで、過去チャンクDBのバイナリ不変性とファイル単位キャッシュヒット率を維持する。また起動・チャンク切替時の全件スキャンを廃止するため、チャンク別の事前集計テーブル `master_race_stats` を保持する。
 
 ```sql
 CREATE TABLE master_races (
@@ -107,15 +115,32 @@ CREATE TABLE master_jockeys (
   jockey_id INTEGER PRIMARY KEY,
   jockey_name TEXT NOT NULL UNIQUE
 );
+
+CREATE TABLE master_race_stats (
+  chunk_id TEXT NOT NULL,
+  race_name_id INTEGER NOT NULL,
+  grade INTEGER NOT NULL,
+  place INTEGER NOT NULL,
+  race_count INTEGER NOT NULL,
+  record_count INTEGER NOT NULL,
+  min_year INTEGER NOT NULL,
+  max_year INTEGER NOT NULL,
+  min_date INTEGER NOT NULL,
+  max_date INTEGER NOT NULL,
+  PRIMARY KEY (chunk_id, race_name_id, grade, place)
+);
+CREATE INDEX idx_master_race_stats_chunk ON master_race_stats(chunk_id);
+CREATE INDEX idx_master_race_stats_grade ON master_race_stats(grade, race_name_id);
 ```
 
 #### ② チャンクDB（`public/data/chunks/*.sqlite`）— テーブル名: `race_results`
 
-`race_results` には**数値カラム（`INTEGER` / `REAL`）のみ**を格納する。固定カテゴリ列は1バイト整数Enumコードに変換し、フロントエンド定数マップ（`src/lib/codes.ts`）で表示時に日本語へ復元する。
+`race_results` には**数値カラム（`INTEGER` / `REAL`）のみ**を格納する。固定カテゴリ列は1バイト整数Enumコードに変換し、フロントエンド定数マップ（`src/lib/codes.ts`）で表示時に日本語へ復元する。複数CSV間で同一 `id` が存在する場合は**後から読み込んだCSV優先（後勝ち）で重複排除**し、上書き件数をビルドログへ出力する。また初期ロード対象（`defaultLoad`）はファイル名ルール（`flat_` / `all_` / `archive_` プレフィックスおよび `_flat` を含む大容量チャンクは `false`、それ以外は `true`）で明示決定する。
 
 | カラム名 | 型 | NULL | 説明・エンコード規約 |
 | --- | --- | --- | --- |
-| `id` | `INTEGER` | PK | 8バイト整数ID（例: `20251130051208` = `YYYYMMDD` + 場コード2桁 + R2桁 + 馬番2桁） |
+| `id` | `INTEGER` | PK | 14桁整数ID（例: `20251130051208` = `YYYYMMDD` + 場コード2桁 + R2桁 + 馬番2桁） |
+| `race_id` | `INTEGER` | NOT NULL | 12桁レース一意ID（`id // 100` = `YYYYMMDD` + 場コード2桁 + R2桁。同日同場の同名レース衝突を防止） |
 | `race_date` | `INTEGER` | NOT NULL | 開催日整数（`YYYYMMDD`、例: `20251130`） |
 | `race_year` | `INTEGER` | NOT NULL | 開催年（例: `2025`） |
 | `race_name_id` | `INTEGER` | NOT NULL | `master_races.race_name_id` 参照 |
@@ -138,7 +163,7 @@ CREATE TABLE master_jockeys (
 | `finish_order` | `INTEGER` | NOT NULL | 確定着順（中止・除外・取消は `99`） |
 | `finish_time` | `REAL` |  | 走破タイム秒換算（例: `140.3`、表示文字列はフロントで生成） |
 | `last_3f` | `REAL` |  | 上がり3Fタイム（例: `33.2`） |
-| `last_3f_rank` | `INTEGER` |  | レース内上がり3F順位（ビルド時事前計算、1=最速） |
+| `last_3f_rank` | `INTEGER` |  | `race_id` 単位の上がり3F順位（ビルド時事前計算、1=最速） |
 | `passing_order_code` | `INTEGER` |  | 通過順位ビットパック整数（各コーナー1バイト: `c1 \| (c2<<8) \| (c3<<16) \| (c4<<24)`） |
 | `running_style` | `INTEGER` |  | `1:逃げ, 2:先行, 3:差し, 4:追込` |
 | `popularity` | `INTEGER` |  | 単勝人気（出走取消時は `NULL`） |
@@ -147,8 +172,10 @@ CREATE TABLE master_jockeys (
 #### インデックス設計（各チャンクDB）
 
 ```sql
+CREATE INDEX idx_race_id ON race_results(race_id);
 CREATE INDEX idx_race_year ON race_results(race_year DESC, finish_order ASC);
-CREATE INDEX idx_race_name_id ON race_results(race_name_id);
+CREATE INDEX idx_race_name_year_finish ON race_results(race_name_id, race_year DESC, finish_order ASC);
+CREATE INDEX idx_grade_year ON race_results(grade, race_year DESC);
 CREATE INDEX idx_horse_id ON race_results(horse_id);
 CREATE INDEX idx_jockey_id ON race_results(jockey_id);
 CREATE INDEX idx_conditions ON race_results(place, surface, distance, track_condition);
@@ -158,26 +185,32 @@ CREATE INDEX idx_conditions ON race_results(place, surface, distance, track_cond
 
 ```json
 {
-  "version": "2025-8965d407",
-  "generatedAt": "2026-11-28T02:47:10Z",
+  "version": "2025-fc2259df",
+  "generatedAt": "2026-11-28T09:11:43Z",
   "master": {
     "file": "data/master.sqlite",
-    "sizeBytes": 28672,
+    "hash": "65ffd8e2b217",
+    "sizeBytes": 143360,
     "counts": {
-      "races": 1,
-      "horses": 120,
-      "jockeys": 74
+      "races": 24,
+      "horses": 1652,
+      "jockeys": 196
     }
   },
   "chunks": [
     {
-      "id": "japancup_2016_2025",
-      "label": "ジャパンカップ（2016〜2025）",
-      "file": "data/chunks/japancup_2016_2025.sqlite",
+      "id": "g1_2016_2025",
+      "label": "JRA 平地G1（2016〜2025）",
+      "file": "data/chunks/g1_2016_2025.sqlite",
+      "hash": "6259b82c6546",
       "yearFrom": 2016,
       "yearTo": 2025,
-      "records": 164,
-      "sizeBytes": 45056,
+      "years": [2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016],
+      "minDate": "2016-02-21",
+      "maxDate": "2025-12-21",
+      "raceCount": 236,
+      "records": 3945,
+      "sizeBytes": 880640,
       "defaultLoad": true
     }
   ]
@@ -186,24 +219,25 @@ CREATE INDEX idx_conditions ON race_results(place, surface, distance, track_cond
 
 ### 4.4 動的ロード・IndexedDBキャッシュ・SQLスケーラビリティ規約
 
-1. **IndexedDB バイナリキャッシュ:**
-   * DB名 `keibalab-sqlite-cache`、ストア名 `binaries`、キーをファイルパス（例: `data/master.sqlite`）とし、`{ key, version, data: ArrayBuffer, cachedAt }` を保存する。
-   * 起動時は `manifest.json`（`cache: 'no-cache'`）のみ取得し、キャッシュの `version` と一致すれば IndexedDB から即座にバイナリを復元する。不一致または未キャッシュ時のみ `fetch` してキャッシュを更新する。
-2. **`ATTACH DATABASE` による横断クエリ:**
-   * `master.sqlite` を `master` としてアタッチし、選択中の各チャンクDBを動的エイリアス（`chunk_1`, `chunk_2`, ...）としてアタッチした上で、統合ビュー `CREATE TEMP VIEW all_race_results AS SELECT * FROM chunk_1.race_results [UNION ALL ...];` を生成する（全チャンクOFF時は0件ビューを生成）。
-   * これによりチャンクが増えてもアプリ側の検索・集計SQLを変更せずに横断分析できる。
-3. **集計のSQL完結:**
-   * 勝率・連対率・複勝率・単勝回収率・着度数（`1着-2着-3着-4着以下`）はJS配列に全件展開せず、必ずSQLの `COUNT(*)` / `SUM(CASE WHEN ...)` クエリで1行だけを取得する。
-4. **ページング描画:**
-   * 一覧取得SQLには必ず `LIMIT 50 OFFSET ?` を付与し、「さらに読み込む」ボタンで50件ずつ段階描画する。
+1. **ファイル個別ハッシュによる IndexedDB バイナリキャッシュ:**
+   * DB名 `keibalab-sqlite-cache`、ストア名 `binaries`、キーをファイルパス（例: `data/master.sqlite`）とし、`{ key, version: <file hash>, data: ArrayBuffer, cachedAt }` を保存する。
+   * 起動時は `manifest.json`（`cache: 'no-cache'`）のみ取得し、`master` および各チャンクの個別 `hash`（未定義時は `manifest.version` へフォールバック）と一致すれば IndexedDB から即座にバイナリを復元する。不一致または未キャッシュのファイルのみ差分 `fetch` して更新する。
+2. **`ATTACH DATABASE` による横断クエリとメタデータ事前集計:**
+   * `master.sqlite` を `master` としてアタッチし、選択中の各チャンクDBを動的エイリアス（`chunk_0`, `chunk_1`, ...）としてアタッチした上で、統合ビュー `CREATE TEMP VIEW all_race_results AS SELECT * FROM chunk_0.race_results [UNION ALL ...];` を生成する（全チャンクOFF時は0件ビューを生成）。
+   * 起動・チャンク切替時のメタ情報（件数・開催数・グレード別レース数・開催年一覧）は `master.master_race_stats` と `manifest.json` のチャンクメタから高速取得し、`all_race_results` への全件 `DISTINCT` スキャンを行わない。
+3. **検索・集計・ページングの最適化規約:**
+   * 検索テキスト入力は 180ms デバウンス（空文字リセット時は即時反映）を挟んでから SQL を発行する。
+   * 馬名・騎手名の部分一致検索は `JOIN` 後スキャンではなく、先にマスタから一致 ID 集合を絞るサブクエリ（`r.horse_id IN (SELECT horse_id FROM master.master_horses WHERE horse_name LIKE ?)` 等）を用いて `idx_horse_id` / `idx_jockey_id` を効かせる。
+   * 集計（勝率・連対率・複勝率・単勝回収率・着度数）は JS 配列へ展開せず、数値カラムのみを対象とした1行集約 SQL で完結させる。
+   * 一覧取得（`queryRacePage`）は、まず内側サブクエリで数値カラムのみの `all_race_results` に対して `WHERE` → `ORDER BY` → `LIMIT 50 OFFSET ?` で50件に絞り込んでから、外側で `master_*` を `JOIN` する。
 
 ---
 
 ## 5. 画面・機能仕様（Phase 1 詳細）
 
-### 画面レイアウト（下部ナビゲーションバー 4タブ構成）
+### 画面レイアウト（下部ナビゲーションバー 4タブ構成 ＋ 共通フッター）
 
-`分析・検索` ／ `比較・AI` ／ `リンク` ／ `設定・DB` の4タブ構成とする。
+`分析・検索` ／ `比較・AI` ／ `リンク` ／ `設定・DB` の4タブ構成とし、共通フッターにデータ出典およびライセンス表記（CC BY 4.0・改変利用 ／ CC0）を明記する。
 
 #### タブ1: 「分析・検索」（メイン画面）
 
@@ -213,7 +247,7 @@ CREATE INDEX idx_conditions ON race_results(place, surface, distance, track_cond
    * **母数（該当件数） / 勝率（1着率） / 連対率（2着以内率） / 複勝率（3着以内率） / 単勝回収率（1着時のオッズ合計 ÷ 該当件数 × 100）**
    * サマリーバー下段に競馬の**着度数表記（`{1着}-{2着}-{3着}-{4着以下}`）**を表示する。
 2. **検索・条件チップエリア**
-   * テキスト検索：馬名・騎手名の部分一致インクリメンタルサーチ（マスタJOINで検索）。
+   * テキスト検索：馬名・騎手名の部分一致インクリメンタルサーチ（180msデバウンス＋マスタ先絞り込みサブクエリで検索）。
    * 検索バー横に**「リセット」ボタン**（1つ以上条件選択時のみアクティブ化、検索文字と全チップを一括解除）と、適用件数バッジ付きの**「条件 (N)」開閉ボタン**を配置する。
    * クイックフィルタチップ（複数カテゴリはAND条件）：
      * **開催年（スケーラブル構成）：** 常時表示は `[全期間] [直近3年] [直近5年] [直近10年]` ＋ `[年度を詳しく指定]` トグル。詳細パネル内に**「開始年〜終了年の期間レンジ指定セレクトボックス」**と**「個別年の複数選択チェックボックス一覧」**を配置する。
@@ -232,6 +266,7 @@ CREATE INDEX idx_conditions ON race_results(place, surface, distance, track_cond
 
 1. **比較カードビュー（最大5頭）**
    * ピン留めした馬の成績・タイム・上がり3F・通過順・馬場適性・馬体重増減を横並び比較できるテーブル（左端ラベル列 `66px` 最適化によりスマホ幅で1〜2頭目が見切れず表示）。比較対象内のトップ値（最高着順・最速タイム・最速上がり3F）は緑文字で強調表示する。各馬ヘッダーに開催年・馬場状態・**レース名（`race_name`）**を併記。個別削除・一括クリアボタン付き。
+   * 一部チャンクが OFF になっていて `localStorage` の `compareIds` のうち未ロードチャンク由来の馬がある場合は、「ロードされていないチャンクに N頭 のデータがあります」の案内バナーと「設定・DB でチャンクを確認する」ショートカットを表示し、チャンク再ONで元通り復元される。
 2. **AIファクト整理機能**
    * クライアントから直接 Google Gemini REST API（`https://generativelanguage.googleapis.com/v1beta/models/{selectedModel}:generateContent?key={apiKey}`）を呼び出す。
    * APIキー未設定時は「設定タブでAPIキーを登録してください」と案内し、1タップで設定タブの Gemini API 設定を展開・スクロール表示できるガードUIを表示する（エラーバナーの「API設定を確認」導線も同様）。
@@ -261,8 +296,8 @@ CREATE INDEX idx_conditions ON race_results(place, surface, distance, track_cond
    * **AIの動作モード選択（2択タブ ＋ 折りたたみ上級者設定）:** 表に出るのは非エンジニアにも分かりやすい2択タブ（`標準・速い [おすすめ]`：`gemini-3.5-flash-lite` ／ `じっくり高精度`：`gemini-3.8-flash`）のみとし、手入力枠は廃止。折りたたみの「上級者向け設定（別のモデルを選ぶ）」内から `GET /v1beta/models` でユーザーキーが実際に利用できる `generateContent` 対応 Gemini モデル一覧を取得してタップ選択でき、`localStorage` に保存する。
    * 最小トークンによる**「接続テスト」**ボタン（成功時は応答時間ms、失敗時はキー不正・モデル不在・クォータ超過等の具体的エラー理由を表示）。
    * 折りたたみアコーディオン**「APIキーの取得方法（無料・画像付きガイド）」**内に、**「画像付きステップガイドを見る（全10画面）」**モーダル起動ボタン（高さ固定モーダル・`1つずつ見る`／`全10手順を一覧` 切替・`public/images/api-guide/step01.webp`〜`step10.webp`）→ Google AI Studio リンク → 簡易手順 → 誤課金（Tier 1）防止注意書きを配置する。
-4. **データベース管理（折りたたみカード・デフォルト閉・DB関連を1つに統合）**
-   * ヘッダーに読み込み件数とキャッシュ経路を要約表示。開くと「SQLite状態（バージョン・件数・対象期間・容量・manifest再確認）」「データチャンク（分割DBの `ATTACH DATABASE` 切替）」「IndexedDBキャッシュ（読込経路・保存数・キャッシュ削除再取得）」を一覧管理できる。
+4. **データベース管理（折りたたみカード・デフォルト閉・比較タブからの遷移時は自動展開・DB関連を1つに統合）**
+   * ヘッダーに読み込み件数とキャッシュ経路を要約表示。開くと「SQLite状態（バージョン・件数・グレード別レース数サマリー＆折りたたみ内訳一覧・対象期間・容量・manifest再確認）」「データチャンク（分割DBの `ATTACH DATABASE` 切替）」「IndexedDBキャッシュ（読込経路・保存数・キャッシュ削除再取得）」を一覧管理できる。
 
 ---
 

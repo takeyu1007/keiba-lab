@@ -9,8 +9,10 @@ import type {
   DataManifest,
   DbMetadata,
   FilterState,
+  GradeRaceCount,
   ManifestChunkInfo,
   RaceResult,
+  RaceStatSummary,
 } from '../types/keiba';
 import {
   clearBinaryCache,
@@ -70,6 +72,7 @@ const EMPTY_RESULTS_VIEW_SQL = `
   CREATE TEMP VIEW all_race_results AS
   SELECT
     NULL AS id,
+    NULL AS race_id,
     NULL AS race_date,
     NULL AS race_year,
     NULL AS race_name_id,
@@ -151,9 +154,10 @@ export class KeibaDatabaseEngine {
       throw new Error('manifest.json の形式が不正です');
     }
 
+    const masterCacheKeyVersion = manifest.master.hash || manifest.version;
     const masterLoaded = await loadBinaryWithCache(
       manifest.master.file,
-      manifest.version,
+      masterCacheKeyVersion,
       bypassCache,
     );
     const masterHandle = new sql.Database(
@@ -199,9 +203,10 @@ export class KeibaDatabaseEngine {
   ): Promise<void> {
     if (this.attachedChunks.has(chunkInfo.id)) return;
 
+    const chunkCacheKeyVersion = chunkInfo.hash || this.manifest.version;
     const loaded = await loadBinaryWithCache(
       chunkInfo.file,
-      this.manifest.version,
+      chunkCacheKeyVersion,
       bypassCache,
     );
     const handle = new this.sql.Database(loaded.bytes) as DatabaseWithFilename;
@@ -238,11 +243,200 @@ export class KeibaDatabaseEngine {
     }
   }
 
+  private hasMasterRaceStatsTable(): boolean {
+    try {
+      const res = this.mainDb.exec(
+        "SELECT 1 FROM master.sqlite_master WHERE type = 'table' AND name = 'master_race_stats' LIMIT 1;",
+      );
+      return (res[0]?.values.length ?? 0) > 0;
+    } catch {
+      return false;
+    }
+  }
+
   async getMetadata(): Promise<DbMetadata> {
+    const chunks = this.manifest.chunks.map((info) => {
+      const attached = this.attachedChunks.get(info.id);
+      return {
+        info,
+        loaded: Boolean(attached),
+        source: attached?.source ?? null,
+      };
+    });
+
+    const totalLoadedBytes =
+      this.masterSizeBytes +
+      Array.from(this.attachedChunks.values()).reduce(
+        (sum, c) => sum + c.sizeBytes,
+        0,
+      );
+
+    const cacheStats = await getCacheStats();
+    const loadedEntries = Array.from(this.attachedChunks.values());
+
+    if (loadedEntries.length === 0) {
+      return {
+        version: this.manifest.version,
+        generatedAt: this.manifest.generatedAt,
+        masterFile: this.manifest.master.file,
+        masterSource: this.masterSource,
+        masterSizeBytes: this.masterSizeBytes,
+        totalLoadedBytes,
+        totalRecords: 0,
+        editionCount: 0,
+        minYear: 0,
+        maxYear: 0,
+        minDate: '',
+        maxDate: '',
+        years: [],
+        raceNames: [],
+        gradeSummaries: [],
+        raceStats: [],
+        chunks,
+        cacheStats,
+      };
+    }
+
+    // 事前集計テーブル master_race_stats が存在する場合は全件スキャンせず O(レース種別数) で高速取得
+    if (this.hasMasterRaceStatsTable()) {
+      const chunkIds = loadedEntries.map((e) => e.info.id);
+      const placeholders = chunkIds.map(() => '?').join(', ');
+
+      const statsSql = `
+        SELECT
+          mrs.race_name_id,
+          mr.race_name,
+          mrs.grade,
+          SUM(mrs.race_count) AS edition_count,
+          SUM(mrs.record_count) AS record_count,
+          MIN(mrs.min_year) AS min_year,
+          MAX(mrs.max_year) AS max_year,
+          MIN(mrs.min_date) AS min_date,
+          MAX(mrs.max_date) AS max_date
+        FROM master.master_race_stats mrs
+        JOIN master.master_races mr ON mrs.race_name_id = mr.race_name_id
+        WHERE mrs.chunk_id IN (${placeholders})
+        GROUP BY mrs.race_name_id, mrs.grade
+        ORDER BY mrs.grade ASC, mr.race_name ASC;
+      `;
+
+      const raceStats: RaceStatSummary[] = [];
+      const gradeMap = new Map<
+        number,
+        { raceNameIds: Set<number>; editionCount: number; recordCount: number }
+      >();
+      let totalRecords = 0;
+      let editionCount = 0;
+      let minYear = Number.POSITIVE_INFINITY;
+      let maxYear = 0;
+      let minDateInt = Number.POSITIVE_INFINITY;
+      let maxDateInt = 0;
+
+      const stmt = this.mainDb.prepare(statsSql);
+      try {
+        stmt.bind(chunkIds);
+        while (stmt.step()) {
+          const obj = stmt.getAsObject();
+          const raceNameId = Number(obj.race_name_id);
+          const raceName = String(obj.race_name);
+          const gradeCode = Number(obj.grade);
+          const editions = Number(obj.edition_count ?? 0);
+          const records = Number(obj.record_count ?? 0);
+          const rMinYear = Number(obj.min_year ?? 0);
+          const rMaxYear = Number(obj.max_year ?? 0);
+          const rMinDate = Number(obj.min_date ?? 0);
+          const rMaxDate = Number(obj.max_date ?? 0);
+
+          raceStats.push({
+            raceNameId,
+            raceName,
+            gradeCode,
+            gradeLabel: GRADE_LABELS[gradeCode] ?? String(gradeCode),
+            editionCount: editions,
+            recordCount: records,
+            minYear: rMinYear,
+            maxYear: rMaxYear,
+          });
+
+          totalRecords += records;
+          editionCount += editions;
+          if (rMinYear > 0 && rMinYear < minYear) minYear = rMinYear;
+          if (rMaxYear > maxYear) maxYear = rMaxYear;
+          if (rMinDate > 0 && rMinDate < minDateInt) minDateInt = rMinDate;
+          if (rMaxDate > maxDateInt) maxDateInt = rMaxDate;
+
+          let g = gradeMap.get(gradeCode);
+          if (!g) {
+            g = { raceNameIds: new Set<number>(), editionCount: 0, recordCount: 0 };
+            gradeMap.set(gradeCode, g);
+          }
+          g.raceNameIds.add(raceNameId);
+          g.editionCount += editions;
+          g.recordCount += records;
+        }
+      } finally {
+        stmt.free();
+      }
+
+      const gradeSummaries: GradeRaceCount[] = Array.from(gradeMap.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([gradeCode, g]) => ({
+          gradeCode,
+          gradeLabel: GRADE_LABELS[gradeCode] ?? String(gradeCode),
+          raceNameCount: g.raceNameIds.size,
+          editionCount: g.editionCount,
+          recordCount: g.recordCount,
+        }));
+
+      const raceNames = Array.from(new Set(raceStats.map((r) => r.raceName)));
+
+      // 開催年一覧もマニフェストのチャンクメタから組み立て（全件スキャン回避）
+      const yearSet = new Set<number>();
+      let allChunksHaveYears = true;
+      for (const entry of loadedEntries) {
+        if (Array.isArray(entry.info.years) && entry.info.years.length > 0) {
+          for (const y of entry.info.years) yearSet.add(y);
+        } else {
+          allChunksHaveYears = false;
+        }
+      }
+      let years: number[];
+      if (allChunksHaveYears && yearSet.size > 0) {
+        years = Array.from(yearSet).sort((a, b) => b - a);
+      } else {
+        const yearsRes = this.mainDb.exec(
+          'SELECT DISTINCT race_year FROM all_race_results ORDER BY race_year DESC;',
+        );
+        years = (yearsRes[0]?.values ?? []).map((v) => Number(v[0]));
+      }
+
+      return {
+        version: this.manifest.version,
+        generatedAt: this.manifest.generatedAt,
+        masterFile: this.manifest.master.file,
+        masterSource: this.masterSource,
+        masterSizeBytes: this.masterSizeBytes,
+        totalLoadedBytes,
+        totalRecords,
+        editionCount,
+        minYear: Number.isFinite(minYear) ? minYear : 0,
+        maxYear,
+        minDate: Number.isFinite(minDateInt) ? decodeRaceDate(minDateInt) : '',
+        maxDate: maxDateInt > 0 ? decodeRaceDate(maxDateInt) : '',
+        years,
+        raceNames,
+        gradeSummaries,
+        raceStats,
+        chunks,
+        cacheStats,
+      };
+    }
+
+    // 後方互換フォールバック（古い master.sqlite のみ）
     const summaryRes = this.mainDb.exec(`
       SELECT
         COUNT(*) AS total_records,
-        COUNT(DISTINCT race_date || '_' || place || '_' || race_name_id) AS edition_count,
+        COUNT(DISTINCT CAST(id / 100 AS INTEGER)) AS edition_count,
         MIN(race_year) AS min_year,
         MAX(race_year) AS max_year,
         MIN(race_date) AS min_date,
@@ -264,24 +458,6 @@ export class KeibaDatabaseEngine {
     `);
     const raceNames = (raceNamesRes[0]?.values ?? []).map((v) => String(v[0]));
 
-    const chunks = this.manifest.chunks.map((info) => {
-      const attached = this.attachedChunks.get(info.id);
-      return {
-        info,
-        loaded: Boolean(attached),
-        source: attached?.source ?? null,
-      };
-    });
-
-    const totalLoadedBytes =
-      this.masterSizeBytes +
-      Array.from(this.attachedChunks.values()).reduce(
-        (sum, c) => sum + c.sizeBytes,
-        0,
-      );
-
-    const cacheStats = await getCacheStats();
-
     return {
       version: this.manifest.version,
       generatedAt: this.manifest.generatedAt,
@@ -297,6 +473,8 @@ export class KeibaDatabaseEngine {
       maxDate: row[5] ? decodeRaceDate(Number(row[5])) : '',
       years,
       raceNames,
+      gradeSummaries: [],
+      raceStats: [],
       chunks,
       cacheStats,
     };
@@ -304,19 +482,10 @@ export class KeibaDatabaseEngine {
 
   /**
    * サマリー集計はJS配列へ全件展開せず、必ずSQLの1行集約クエリで完結させる
+   * （テキスト検索もマスタ先絞り込みサブクエリで行うため不要なクロスDB JOINは発生しない）
    */
   queryAggregateStats(filters: FilterState, maxYear: number): AggregateStats {
-    const { whereSql, params, needsTextJoin } = buildWhereClause(
-      filters,
-      maxYear,
-    );
-
-    const joinSql = needsTextJoin
-      ? `
-        JOIN master.master_horses mh ON r.horse_id = mh.horse_id
-        LEFT JOIN master.master_jockeys mj ON r.jockey_id = mj.jockey_id
-      `
-      : '';
+    const { whereSql, params } = buildWhereClause(filters, maxYear);
 
     const sql = `
       SELECT
@@ -329,7 +498,6 @@ export class KeibaDatabaseEngine {
         SUM(CASE WHEN r.finish_order <= 3 THEN 1 ELSE 0 END) AS shows3,
         SUM(CASE WHEN r.finish_order = 1 THEN COALESCE(r.odds, 0) ELSE 0 END) AS win_odds_sum
       FROM all_race_results r
-      ${joinSql}
       ${whereSql};
     `;
 
@@ -383,7 +551,8 @@ export class KeibaDatabaseEngine {
   }
 
   /**
-   * 一覧カード取得は必ず LIMIT 50 OFFSET ? でページング取得する
+   * 一覧カード取得は必ず数値カラムのみで LIMIT 50 OFFSET ? に絞り込んでから
+   * 外側で master_* を JOIN する（10万行規模でも JOIN 回数を50回に抑制）
    */
   queryRacePage(
     filters: FilterState,
@@ -392,45 +561,80 @@ export class KeibaDatabaseEngine {
     offset = 0,
   ): RaceResult[] {
     const { whereSql, params } = buildWhereClause(filters, maxYear);
-    const orderBySql = buildOrderByClause(filters.sortBy);
+    const orderByInner = buildOrderByClause(filters.sortBy, 'r');
+    const orderByOuter = buildOrderByClause(filters.sortBy, 'p');
 
     const sql = `
       SELECT
-        r.id,
-        r.race_date,
-        r.race_year,
+        p.id,
+        p.race_id,
+        p.race_date,
+        p.race_year,
         mr.race_name,
-        r.grade,
-        r.place,
-        r.surface,
-        r.distance,
-        r.turn,
-        r.track_condition,
-        r.weather,
-        r.frame_no,
-        r.horse_no,
+        p.grade,
+        p.place,
+        p.surface,
+        p.distance,
+        p.turn,
+        p.track_condition,
+        p.weather,
+        p.frame_no,
+        p.horse_no,
         mh.horse_name,
-        r.sex,
-        r.age,
+        p.sex,
+        p.age,
         mj.jockey_name,
-        r.weight_carried,
-        r.horse_weight,
-        r.weight_diff,
-        r.finish_order,
-        r.finish_time,
-        r.last_3f,
-        r.last_3f_rank,
-        r.passing_order_code,
-        r.running_style,
-        r.popularity,
-        r.odds
-      FROM all_race_results r
-      JOIN master.master_races mr ON r.race_name_id = mr.race_name_id
-      JOIN master.master_horses mh ON r.horse_id = mh.horse_id
-      LEFT JOIN master.master_jockeys mj ON r.jockey_id = mj.jockey_id
-      ${whereSql}
-      ${orderBySql}
-      LIMIT ? OFFSET ?;
+        p.weight_carried,
+        p.horse_weight,
+        p.weight_diff,
+        p.finish_order,
+        p.finish_time,
+        p.last_3f,
+        p.last_3f_rank,
+        p.passing_order_code,
+        p.running_style,
+        p.popularity,
+        p.odds
+      FROM (
+        SELECT
+          r.id,
+          r.race_id,
+          r.race_date,
+          r.race_year,
+          r.race_name_id,
+          r.grade,
+          r.place,
+          r.surface,
+          r.distance,
+          r.turn,
+          r.track_condition,
+          r.weather,
+          r.frame_no,
+          r.horse_no,
+          r.horse_id,
+          r.sex,
+          r.age,
+          r.jockey_id,
+          r.weight_carried,
+          r.horse_weight,
+          r.weight_diff,
+          r.finish_order,
+          r.finish_time,
+          r.last_3f,
+          r.last_3f_rank,
+          r.passing_order_code,
+          r.running_style,
+          r.popularity,
+          r.odds
+        FROM all_race_results r
+        ${whereSql}
+        ${orderByInner}
+        LIMIT ? OFFSET ?
+      ) p
+      JOIN master.master_races mr ON p.race_name_id = mr.race_name_id
+      JOIN master.master_horses mh ON p.horse_id = mh.horse_id
+      LEFT JOIN master.master_jockeys mj ON p.jockey_id = mj.jockey_id
+      ${orderByOuter};
     `;
 
     const rows: RaceResult[] = [];
@@ -452,6 +656,7 @@ export class KeibaDatabaseEngine {
     const sql = `
       SELECT
         r.id,
+        r.race_id,
         r.race_date,
         r.race_year,
         mr.race_name,
@@ -556,18 +761,17 @@ async function loadBinaryWithCache(
 function buildWhereClause(
   filters: FilterState,
   maxYear: number,
-): { whereSql: string; params: SqlValue[]; needsTextJoin: boolean } {
+): { whereSql: string; params: SqlValue[] } {
   const conditions: string[] = [];
   const params: SqlValue[] = [];
-  let needsTextJoin = false;
 
   const trimmed = filters.query.trim();
   if (trimmed.length > 0) {
-    needsTextJoin = true;
     const tokens = trimmed.split(/[\s\u3000]+/).filter(Boolean);
     for (const token of tokens) {
+      // マスタ側を先に絞って ID 集合に落とし込み、チャンクDB側の idx_horse_id / idx_jockey_id を効かせる
       conditions.push(
-        "(mh.horse_name LIKE ? OR COALESCE(mj.jockey_name, '') LIKE ?)",
+        `(r.horse_id IN (SELECT horse_id FROM master.master_horses WHERE horse_name LIKE ?) OR r.jockey_id IN (SELECT jockey_id FROM master.master_jockeys WHERE jockey_name LIKE ?))`,
       );
       const pattern = `%${token}%`;
       params.push(pattern, pattern);
@@ -632,28 +836,32 @@ function buildWhereClause(
 
   const whereSql =
     conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-  return { whereSql, params, needsTextJoin };
+  return { whereSql, params };
 }
 
-function buildOrderByClause(sortBy: FilterState['sortBy']): string {
+function buildOrderByClause(
+  sortBy: FilterState['sortBy'],
+  alias: 'r' | 'p' = 'r',
+): string {
+  const a = alias;
   switch (sortBy) {
     case 'finish_asc':
-      return 'ORDER BY r.finish_order ASC, r.race_year DESC, r.horse_no ASC';
+      return `ORDER BY ${a}.finish_order ASC, ${a}.race_year DESC, ${a}.horse_no ASC`;
     case 'upset_top3':
-      return 'ORDER BY CASE WHEN r.finish_order <= 3 THEN 0 ELSE 1 END ASC, CASE WHEN r.odds IS NULL THEN 1 ELSE 0 END ASC, r.odds DESC, r.finish_order ASC, r.race_year DESC';
+      return `ORDER BY CASE WHEN ${a}.finish_order <= 3 THEN 0 ELSE 1 END ASC, CASE WHEN ${a}.odds IS NULL THEN 1 ELSE 0 END ASC, ${a}.odds DESC, ${a}.finish_order ASC, ${a}.race_year DESC`;
     case 'time_asc':
-      return 'ORDER BY CASE WHEN r.finish_time IS NULL THEN 1 ELSE 0 END ASC, r.finish_time ASC, r.race_year DESC';
+      return `ORDER BY CASE WHEN ${a}.finish_time IS NULL THEN 1 ELSE 0 END ASC, ${a}.finish_time ASC, ${a}.race_year DESC`;
     case 'last3f_asc':
-      return 'ORDER BY CASE WHEN r.last_3f IS NULL THEN 1 ELSE 0 END ASC, r.last_3f ASC, r.finish_order ASC';
+      return `ORDER BY CASE WHEN ${a}.last_3f IS NULL THEN 1 ELSE 0 END ASC, ${a}.last_3f ASC, ${a}.finish_order ASC`;
     case 'popularity_asc':
-      return 'ORDER BY CASE WHEN r.popularity IS NULL THEN 1 ELSE 0 END ASC, r.popularity ASC, r.race_year DESC';
+      return `ORDER BY CASE WHEN ${a}.popularity IS NULL THEN 1 ELSE 0 END ASC, ${a}.popularity ASC, ${a}.race_year DESC`;
     case 'odds_desc':
-      return 'ORDER BY CASE WHEN r.odds IS NULL THEN 1 ELSE 0 END ASC, r.odds DESC, r.finish_order ASC, r.race_year DESC';
+      return `ORDER BY CASE WHEN ${a}.odds IS NULL THEN 1 ELSE 0 END ASC, ${a}.odds DESC, ${a}.finish_order ASC, ${a}.race_year DESC`;
     case 'frame_horse_asc':
-      return 'ORDER BY r.frame_no ASC, r.horse_no ASC, r.race_year DESC';
+      return `ORDER BY ${a}.frame_no ASC, ${a}.horse_no ASC, ${a}.race_year DESC`;
     case 'year_finish':
     default:
-      return 'ORDER BY r.race_year DESC, r.finish_order ASC, r.horse_no ASC';
+      return `ORDER BY ${a}.race_year DESC, ${a}.finish_order ASC, ${a}.horse_no ASC`;
   }
 }
 
@@ -672,8 +880,15 @@ function mapRowToRaceResult(row: Record<string, SqlValue>): RaceResult {
   const weatherCode = numOrNull(row.weather);
   const styleCode = numOrNull(row.running_style);
 
+  const idNum = Number(row.id);
+  const raceIdNum =
+    row.race_id !== null && row.race_id !== undefined
+      ? Number(row.race_id)
+      : Math.floor(idNum / 100);
+
   return {
-    id: Number(row.id),
+    id: idNum,
+    race_id: raceIdNum,
     race_date: decodeRaceDate(Number(row.race_date)),
     race_year: Number(row.race_year),
     race_name: String(row.race_name),

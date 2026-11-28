@@ -4,6 +4,7 @@ export type CacheLoadSource = 'indexeddb' | 'network';
 
 export interface RaceResult {
   id: number;
+  race_id: number;
   race_date: string;
   race_year: number;
   race_name: string;
@@ -80,6 +81,7 @@ export interface AggregateStats {
 
 export interface ManifestMasterInfo {
   file: string;
+  hash?: string;
   sizeBytes: number;
   counts?: {
     races: number;
@@ -92,11 +94,35 @@ export interface ManifestChunkInfo {
   id: string;
   label: string;
   file: string;
+  hash?: string;
   yearFrom: number;
   yearTo: number;
+  years?: number[];
+  minDate?: string;
+  maxDate?: string;
+  raceCount?: number;
   records: number;
   sizeBytes: number;
   defaultLoad: boolean;
+}
+
+export interface GradeRaceCount {
+  gradeCode: number;
+  gradeLabel: string;
+  raceNameCount: number;
+  editionCount: number;
+  recordCount: number;
+}
+
+export interface RaceStatSummary {
+  raceNameId: number;
+  raceName: string;
+  gradeCode: number;
+  gradeLabel: string;
+  editionCount: number;
+  recordCount: number;
+  minYear: number;
+  maxYear: number;
 }
 
 export interface DataManifest {
@@ -129,6 +155,8 @@ export interface DbMetadata {
   totalRecords: number;
   editionCount: number;
   raceNames: string[];
+  gradeSummaries: GradeRaceCount[];
+  raceStats: RaceStatSummary[];
   minYear: number;
   maxYear: number;
   minDate: string;

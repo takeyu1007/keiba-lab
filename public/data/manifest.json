@@ -1,24 +1,41 @@
 {
-  "version": "2025-8965d407",
-  "generatedAt": "2026-11-28T02:47:10Z",
+  "version": "2025-fc2259df",
+  "generatedAt": "2026-11-28T09:13:02Z",
   "master": {
     "file": "data/master.sqlite",
-    "sizeBytes": 28672,
+    "hash": "65ffd8e2b217",
+    "sizeBytes": 143360,
     "counts": {
-      "races": 1,
-      "horses": 120,
-      "jockeys": 74
+      "races": 24,
+      "horses": 1652,
+      "jockeys": 196
     }
   },
   "chunks": [
     {
-      "id": "japancup_2016_2025",
-      "label": "ジャパンカップ（2016〜2025）",
-      "file": "data/chunks/japancup_2016_2025.sqlite",
+      "id": "g1_2016_2025",
+      "label": "JRA 平地G1（2016〜2025）",
+      "file": "data/chunks/g1_2016_2025.sqlite",
+      "hash": "6259b82c6546",
       "yearFrom": 2016,
       "yearTo": 2025,
-      "records": 164,
-      "sizeBytes": 45056,
+      "years": [
+        2025,
+        2024,
+        2023,
+        2022,
+        2021,
+        2020,
+        2019,
+        2018,
+        2017,
+        2016
+      ],
+      "minDate": "2016-02-21",
+      "maxDate": "2025-12-21",
+      "raceCount": 236,
+      "records": 3945,
+      "sizeBytes": 880640,
       "defaultLoad": true
     }
   ]

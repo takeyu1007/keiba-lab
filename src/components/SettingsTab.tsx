@@ -45,6 +45,7 @@ interface SettingsTabProps {
   resolvedTheme: ResolvedTheme;
   geminiConfig: GeminiConfig;
   defaultOpenGemini?: boolean;
+  defaultOpenDb?: boolean;
   reloading: boolean;
   togglingChunkId: string | null;
   onChangeTheme: (pref: ThemePreference) => void;
@@ -84,6 +85,7 @@ export function SettingsTab({
   resolvedTheme,
   geminiConfig,
   defaultOpenGemini = false,
+  defaultOpenDb = false,
   reloading,
   togglingChunkId,
   onChangeTheme,
@@ -102,7 +104,8 @@ export function SettingsTab({
   const [geminiOpen, setGeminiOpen] = useState(
     () => defaultOpenGemini || !hasSavedKey,
   );
-  const [dbOpen, setDbOpen] = useState(false);
+  const [dbOpen, setDbOpen] = useState(() => defaultOpenDb);
+  const [raceListOpen, setRaceListOpen] = useState(false);
 
   // 保存済みキーは平文・初期値に出さず、新規入力／上書き入力専用とする
   const [apiKeyInput, setApiKeyInput] = useState('');
@@ -212,6 +215,21 @@ export function SettingsTab({
   const themeSummary =
     (resolvedTheme === 'dark' ? 'ダーク' : 'ライト') +
     (themePreference === 'system' ? '（端末追従）' : '');
+
+  const raceSummaryLabel = (() => {
+    if (metadata.raceNames.length === 0) return 'チャンク未選択';
+    if (metadata.raceStats.length === 1) {
+      const only = metadata.raceStats[0];
+      return `${only.raceName}（${only.gradeLabel}・${metadata.editionCount}開催）`;
+    }
+    if (metadata.gradeSummaries.length > 0) {
+      const breakdown = metadata.gradeSummaries
+        .map((g) => `${g.gradeLabel}: ${g.raceNameCount}`)
+        .join(' / ');
+      return `全${metadata.raceNames.length}レース（${breakdown}）・${metadata.editionCount}開催`;
+    }
+    return `全${metadata.raceNames.length}レース（${metadata.editionCount}開催）`;
+  })();
 
   return (
     <div className="flex flex-col pb-24">
@@ -679,6 +697,7 @@ export function SettingsTab({
 
         {/* 折りたたみ ③：データベース管理（SQLite状態 ＋ 分割チャンク ＋ IndexedDBキャッシュを1つに統合） */}
         <CollapsibleCard
+          id="db-settings"
           icon={<Database className="h-4 w-4" />}
           iconBoxClass="bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-400 dark:ring-sky-500/30"
           title="データベース管理"
@@ -703,14 +722,7 @@ export function SettingsTab({
                 value={`${metadata.totalRecords.toLocaleString()} 件`}
                 highlight
               />
-              <StatusRow
-                label="収録レース"
-                value={
-                  metadata.raceNames.length > 0
-                    ? `${metadata.raceNames.join(' / ')}（${metadata.editionCount}開催）`
-                    : 'チャンク未選択'
-                }
-              />
+              <StatusRow label="収録レース" value={raceSummaryLabel} />
               <StatusRow
                 label="対象期間"
                 value={
@@ -725,6 +737,51 @@ export function SettingsTab({
               />
               <StatusRow label="ビルド日時" value={generatedLabel} />
             </dl>
+
+            {metadata.raceStats.length > 0 && (
+              <div className="mt-2 rounded-xl border border-slate-200/90 bg-slate-50/70 dark:border-slate-800/90 dark:bg-slate-950/40">
+                <button
+                  type="button"
+                  onClick={() => setRaceListOpen((prev) => !prev)}
+                  aria-expanded={raceListOpen}
+                  className="flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left text-[11px] font-medium text-slate-600 transition hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                >
+                  <span>
+                    収録レースの内訳を表示（{metadata.raceStats.length}件）
+                  </span>
+                  {raceListOpen ? (
+                    <ChevronUp className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  )}
+                </button>
+                {raceListOpen && (
+                  <div className="max-h-48 divide-y divide-slate-200/70 overflow-y-auto border-t border-slate-200/80 px-2.5 py-1 text-[11px] dark:divide-slate-800/70 dark:border-slate-800/80">
+                    {metadata.raceStats.map((rs) => (
+                      <div
+                        key={`${rs.raceNameId}-${rs.gradeCode}`}
+                        className="flex items-center justify-between gap-2 py-1.5"
+                      >
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="shrink-0 rounded bg-slate-200/80 px-1.5 py-0.5 text-[9px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                            {rs.gradeLabel}
+                          </span>
+                          <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                            {rs.raceName}
+                          </span>
+                        </div>
+                        <span className="shrink-0 text-[10px] text-slate-500 tabular-nums dark:text-slate-400">
+                          {rs.minYear === rs.maxYear
+                            ? `${rs.minYear}年`
+                            : `${rs.minYear}〜${rs.maxYear}`}
+                          ・{rs.editionCount}R ({rs.recordCount.toLocaleString()}件)
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             <button
               type="button"

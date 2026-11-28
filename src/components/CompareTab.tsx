@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Check,
   Copy,
+  Database,
   ExternalLink,
   GitCompareArrows,
   KeyRound,
@@ -36,6 +37,7 @@ import { MAX_COMPARE_ITEMS } from '../lib/storage';
 
 interface CompareTabProps {
   items: RaceResult[];
+  missingCount: number;
   geminiConfig: GeminiConfig;
   userFocus: string;
   analyzing: boolean;
@@ -48,6 +50,7 @@ interface CompareTabProps {
   onClearAll: () => void;
   onGoAnalyze: () => void;
   onGoSettings: () => void;
+  onGoDbSettings: () => void;
 }
 
 function normalizeIdSignature(ids: number[]): string {
@@ -56,6 +59,7 @@ function normalizeIdSignature(ids: number[]): string {
 
 export function CompareTab({
   items,
+  missingCount,
   geminiConfig,
   userFocus,
   analyzing,
@@ -68,6 +72,7 @@ export function CompareTab({
   onClearAll,
   onGoAnalyze,
   onGoSettings,
+  onGoDbSettings,
 }: CompareTabProps) {
   const [copied, setCopied] = useState(false);
 
@@ -133,10 +138,11 @@ export function CompareTab({
             </h1>
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200 tabular-nums dark:bg-slate-800 dark:text-slate-300 dark:ring-0">
               {items.length} / {MAX_COMPARE_ITEMS}頭
+              {missingCount > 0 ? ` (+未読込${missingCount})` : ''}
             </span>
           </div>
 
-          {items.length > 0 && (
+          {(items.length > 0 || missingCount > 0) && (
             <button
               type="button"
               onClick={onClearAll}
@@ -150,6 +156,33 @@ export function CompareTab({
       </header>
 
       <div className="space-y-4 px-3 pt-3">
+        {missingCount > 0 && (
+          <div
+            role="status"
+            className="rounded-2xl border border-amber-300 bg-amber-50/90 p-3.5 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
+          >
+            <div className="flex items-start gap-2">
+              <Database className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <div className="min-w-0 flex-1">
+                <p className="font-bold">
+                  ロードされていないチャンクに {missingCount}頭 のデータがあります
+                </p>
+                <p className="mt-1 text-[11px] leading-relaxed text-amber-800/90 dark:text-amber-200/85">
+                  比較トレイの選択状態は保持されています。「設定・DB」タブで対象のデータチャンクを再度 ON にすると元通り復元されます。
+                </p>
+                <button
+                  type="button"
+                  onClick={onGoDbSettings}
+                  className="mt-2 inline-flex items-center gap-1 rounded-lg border border-amber-400/70 bg-white/90 px-2.5 py-1.5 text-[11px] font-semibold text-amber-900 transition hover:bg-white active:scale-95 dark:border-amber-400/40 dark:bg-amber-500/15 dark:text-amber-100 dark:hover:bg-amber-500/25"
+                >
+                  <span>設定・DB でチャンクを確認する</span>
+                  <ArrowRight className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {items.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-5 py-12 text-center dark:border-slate-800 dark:bg-slate-900/40">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500 dark:bg-slate-800/80 dark:text-slate-400">

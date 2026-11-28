@@ -84,9 +84,11 @@ export function App() {
   const [aiAnalyzedIds, setAiAnalyzedIds] = useState<number[]>([]);
   const [aiError, setAiError] = useState<string | null>(null);
   const [openGeminiOnSettings, setOpenGeminiOnSettings] = useState(false);
+  const [openDbOnSettings, setOpenDbOnSettings] = useState(false);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('analyze');
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTER_STATE);
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [rows, setRows] = useState<RaceResult[]>([]);
   const [stats, setStats] = useState<AggregateStats>(EMPTY_STATS);
   const [compareIds, setCompareIds] = useState<number[]>(() => loadCompareIds());
@@ -180,6 +182,27 @@ export function App() {
     return count;
   }, [filters]);
 
+  // 検索テキスト入力のデバウンス（180ms）。空文字リセット時は即時反映
+  useEffect(() => {
+    const trimmed = filters.query.trim();
+    if (trimmed.length === 0) {
+      setDebouncedQuery('');
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(filters.query);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [filters.query]);
+
+  const queryFilters = useMemo<FilterState>(
+    () =>
+      filters.query === debouncedQuery
+        ? filters
+        : { ...filters, query: debouncedQuery },
+    [filters, debouncedQuery],
+  );
+
   // フィルタ・並び替え・チャンク変更時:
   // 1) SQL集約クエリでサマリーを1行取得
   // 2) 一覧は LIMIT 50 OFFSET 0 の先頭ページのみ取得
@@ -190,22 +213,22 @@ export function App() {
       setRows([]);
       return;
     }
-    const nextStats = engine.queryAggregateStats(filters, metadata.maxYear);
+    const nextStats = engine.queryAggregateStats(queryFilters, metadata.maxYear);
     const firstPage = engine.queryRacePage(
-      filters,
+      queryFilters,
       metadata.maxYear,
       PAGE_SIZE,
       0,
     );
     setStats(nextStats);
     setRows(firstPage);
-  }, [filters, metadata, engineTick]);
+  }, [queryFilters, metadata, engineTick]);
 
   const handleLoadMore = useCallback(() => {
     const engine = engineRef.current;
     if (!engine || !metadata) return;
     const nextPage = engine.queryRacePage(
-      filters,
+      queryFilters,
       metadata.maxYear,
       PAGE_SIZE,
       rows.length,
@@ -213,7 +236,7 @@ export function App() {
     if (nextPage.length > 0) {
       setRows((prev) => [...prev, ...nextPage]);
     }
-  }, [filters, metadata, rows.length]);
+  }, [queryFilters, metadata, rows.length]);
 
   const compareItems = useMemo(() => {
     const engine = engineRef.current;
@@ -221,6 +244,11 @@ export function App() {
     return engine.getRaceResultsByIds(compareIds);
     // engineTick に依存させてチャンク切替やリロード時にも追従する
   }, [compareIds, engineTick]);
+
+  const missingCompareCount = Math.max(
+    0,
+    compareIds.length - compareItems.length,
+  );
 
   const handleRunAiAnalysis = useCallback(async () => {
     if (!geminiConfig.apiKey.trim() || compareItems.length === 0) return;
@@ -361,6 +389,7 @@ export function App() {
   );
 
   const handleGoGeminiSettings = useCallback(() => {
+    setOpenDbOnSettings(false);
     setOpenGeminiOnSettings(true);
     setActiveTab('settings');
     window.requestAnimationFrame(() => {
@@ -370,8 +399,20 @@ export function App() {
     });
   }, []);
 
+  const handleGoDbSettings = useCallback(() => {
+    setOpenGeminiOnSettings(false);
+    setOpenDbOnSettings(true);
+    setActiveTab('settings');
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById('db-settings')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, []);
+
   const handleSelectTab = useCallback((tab: ActiveTab) => {
     setOpenGeminiOnSettings(false);
+    setOpenDbOnSettings(false);
     setActiveTab(tab);
   }, []);
 
@@ -451,6 +492,7 @@ export function App() {
               {activeTab === 'compare' && (
                 <CompareTab
                   items={compareItems}
+                  missingCount={missingCompareCount}
                   geminiConfig={geminiConfig}
                   userFocus={aiUserFocus}
                   analyzing={aiAnalyzing}
@@ -461,8 +503,9 @@ export function App() {
                   onRunAnalysis={() => void handleRunAiAnalysis()}
                   onRemove={handleRemoveCompare}
                   onClearAll={handleClearCompare}
-                  onGoAnalyze={() => setActiveTab('analyze')}
+                  onGoAnalyze={() => handleSelectTab('analyze')}
                   onGoSettings={handleGoGeminiSettings}
+                  onGoDbSettings={handleGoDbSettings}
                 />
               )}
 
@@ -477,6 +520,7 @@ export function App() {
                   resolvedTheme={resolvedTheme}
                   geminiConfig={geminiConfig}
                   defaultOpenGemini={openGeminiOnSettings}
+                  defaultOpenDb={openDbOnSettings}
                   reloading={reloading}
                   togglingChunkId={togglingChunkId}
                   onChangeTheme={handleChangeTheme}
@@ -493,11 +537,48 @@ export function App() {
                   onOpenFeedback={handleOpenFeedback}
                 />
               )}
+
+              {/* アプリ共通フッター（データ出典・ライセンス表記） */}
+              <footer className="-mt-16 border-t border-slate-200/80 px-4 pb-24 pt-3 text-center text-[10px] leading-relaxed text-slate-400 dark:border-slate-800/70 dark:text-slate-500">
+                <p>
+                  データ出典:{' '}
+                  <a
+                    href="https://www.kaggle.com/datasets/takamotoki/jra-horse-racing-dataset"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline decoration-slate-300 underline-offset-2 hover:text-slate-600 dark:decoration-slate-700 dark:hover:text-slate-300"
+                  >
+                    takamotoki / JRA Horse Racing Dataset
+                  </a>{' '}
+                  (
+                  <a
+                    href="https://creativecommons.org/licenses/by/4.0/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline decoration-slate-300 underline-offset-2 hover:text-slate-600 dark:decoration-slate-700 dark:hover:text-slate-300"
+                  >
+                    CC BY 4.0
+                  </a>
+                  ・改変利用) ／ Japan Horse Racing Data 2010-2025 (
+                  <a
+                    href="https://creativecommons.org/publicdomain/zero/1.0/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline decoration-slate-300 underline-offset-2 hover:text-slate-600 dark:decoration-slate-700 dark:hover:text-slate-300"
+                  >
+                    CC0 1.0
+                  </a>
+                  )
+                </p>
+                <p className="mt-0.5">
+                  Keiba Lab — 論理的な競馬データ分析のためのクライアント完結型ツール
+                </p>
+              </footer>
             </main>
 
             <BottomNav
               activeTab={activeTab}
-              compareCount={compareItems.length}
+              compareCount={compareIds.length}
               onSelect={handleSelectTab}
             />
 
