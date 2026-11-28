@@ -54,8 +54,10 @@ import { BottomNav } from './components/BottomNav';
 import { FeedbackModal } from './components/FeedbackModal';
 import { RacePickerModal } from './components/RacePickerModal';
 import { HelpGuideModal } from './components/HelpGuideModal';
+import { BatchMatchModal } from './components/BatchMatchModal';
 import type { FeedbackCategory } from './lib/feedback';
 import type { HelpJumpTarget, HelpTopicId } from './lib/helpGuide';
+import { decodeFiltersFromHash, encodeFiltersToHash } from './lib/urlState';
 
 const EMPTY_STATS: AggregateStats = {
   total: 0,
@@ -147,7 +149,9 @@ export function App() {
   const [feedbackCategory, setFeedbackCategory] =
     useState<FeedbackCategory>('追加してほしいレース');
   const [racePickerOpen, setRacePickerOpen] = useState(false);
+  const [batchMatchOpen, setBatchMatchOpen] = useState(false);
   const [helpTopic, setHelpTopic] = useState<HelpTopicId | null>(null);
+  const urlHydratedRef = useRef(false);
 
   // カラーテーマ適用 + OS設定追従（system選択時）
   useEffect(() => {
@@ -237,27 +241,47 @@ export function App() {
     return count;
   }, [filters]);
 
-  // URLハッシュ (#race=...) から初期・変更時の対象レースを復元
+  // URLハッシュ (#race=...&p=... 等) から初回・hashchange時に全フィルタ状態を復元
   useEffect(() => {
     if (!metadata || metadata.raceStats.length === 0) return;
-    const syncFromHash = () => {
-      const rawHash = window.location.hash.replace(/^#/, '');
-      const params = new URLSearchParams(rawHash);
-      const raceParam = params.get('race');
-      if (!raceParam) return;
-      const matched = metadata.raceStats.find((r) => r.raceName === raceParam);
-      if (matched) {
-        setFilters((prev) =>
-          prev.raceNameId === matched.raceNameId
-            ? prev
-            : { ...prev, raceNameId: matched.raceNameId },
+
+    const applyFromHash = (showNotice: boolean) => {
+      const decoded = decodeFiltersFromHash(window.location.hash, metadata);
+      if (decoded.hasParams) {
+        setFilters(decoded.filters);
+        setAnalyzeSubView(decoded.subView);
+        if (showNotice) {
+          showToast('URLの分析条件を復元しました');
+        }
+      }
+      urlHydratedRef.current = true;
+    };
+
+    if (!urlHydratedRef.current) {
+      applyFromHash(false);
+    }
+
+    const onHashChange = () => applyFromHash(true);
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [metadata, showToast]);
+
+  // フィルタ・サブビュー変更時に URL ハッシュを最新化（#race=... 後方互換）
+  useEffect(() => {
+    if (!metadata || !urlHydratedRef.current) return;
+    const nextHash = encodeFiltersToHash(filters, analyzeSubView, metadata);
+    try {
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(
+          null,
+          '',
+          `${window.location.pathname}${window.location.search}${nextHash}`,
         );
       }
-    };
-    syncFromHash();
-    window.addEventListener('hashchange', syncFromHash);
-    return () => window.removeEventListener('hashchange', syncFromHash);
-  }, [metadata]);
+    } catch {
+      // ignore history errors
+    }
+  }, [filters, analyzeSubView, metadata]);
 
   // フィルタ・並び替え・チャンク変更時:
   // 1) SQL集約クエリでサマリーを1行取得
@@ -376,32 +400,112 @@ export function App() {
         raceNameId !== null
           ? metadata?.raceStats.find((r) => r.raceNameId === raceNameId)
           : null;
-      try {
-        if (selected) {
-          const nextHash = `#race=${encodeURIComponent(selected.raceName)}`;
-          if (window.location.hash !== nextHash) {
-            window.history.replaceState(
-              null,
-              '',
-              `${window.location.pathname}${window.location.search}${nextHash}`,
-            );
-          }
-          showToast(`対象レースを「${selected.raceName}」に切り替えました`);
-        } else {
-          if (window.location.hash) {
-            window.history.replaceState(
-              null,
-              '',
-              `${window.location.pathname}${window.location.search}`,
-            );
-          }
-          showToast('全レース横断表示に切り替えました');
-        }
-      } catch {
-        // ignore history errors
+      if (selected) {
+        showToast(`対象レースを「${selected.raceName}」に切り替えました`);
+      } else {
+        showToast('全レース横断表示に切り替えました');
       }
     },
     [metadata, showToast],
+  );
+
+  const handleCopyShareUrl = useCallback(async () => {
+    const nextHash = encodeFiltersToHash(filters, analyzeSubView, metadata);
+    const shareUrl = `${window.location.origin}${window.location.pathname}${window.location.search}${nextHash}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = shareUrl;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    showToast(
+      nextHash
+        ? '現在の絞り込み条件URLをコピーしました'
+        : '全レース表示のURLをコピーしました',
+    );
+  }, [filters, analyzeSubView, metadata, showToast]);
+
+  const handleApplyBatchHorses = useCallback(
+    (horses: Array<{ id: number; name: string }>) => {
+      if (horses.length === 0) return;
+      setFilters((prev) => ({
+        ...prev,
+        searchChips: horses.map((h) => ({
+          kind: 'horse' as const,
+          id: h.id,
+          label: h.name,
+        })),
+      }));
+      setActiveTab('analyze');
+      setAnalyzeSubView('list');
+      showToast(`出馬表の該当馬 ${horses.length}頭 を分析フィルタに適用しました`);
+    },
+    [showToast],
+  );
+
+  const handleApplyBatchJockeys = useCallback(
+    (jockeys: Array<{ id: number; name: string }>) => {
+      if (jockeys.length === 0) return;
+      setFilters((prev) => ({
+        ...prev,
+        searchChips: jockeys.map((j) => ({
+          kind: 'jockey' as const,
+          id: j.id,
+          label: j.name,
+        })),
+      }));
+      setActiveTab('analyze');
+      setAnalyzeSubView('list');
+      showToast(`該当騎手 ${jockeys.length}名 を分析フィルタに適用しました`);
+    },
+    [showToast],
+  );
+
+  const handleAddBatchToCompare = useCallback(
+    (resultIds: number[], horseNames: string[]) => {
+      if (resultIds.length === 0) return;
+      const merged = Array.from(new Set([...resultIds])).slice(
+        0,
+        MAX_COMPARE_ITEMS,
+      );
+      setCompareIds(merged);
+      setActiveTab('compare');
+      showToast(
+        `${horseNames.slice(0, MAX_COMPARE_ITEMS).length}頭の最新G1実績を比較トレイへ追加しました`,
+      );
+    },
+    [showToast],
+  );
+
+  const getBatchHorseSummaries = useCallback(
+    (horseIds: number[]) => {
+      const engine = engineRef.current;
+      if (!engine || horseIds.length === 0) return [];
+      return engine.queryBatchHorseSummaries(horseIds);
+    },
+    // engineTick に依存させてチャンク切替後にも追従
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [engineTick],
+  );
+
+  const getBatchJockeySummaries = useCallback(
+    (jockeyIds: number[]) => {
+      const engine = engineRef.current;
+      if (!engine || !metadata || jockeyIds.length === 0) return [];
+      return engine.queryBatchJockeySummaries(
+        jockeyIds,
+        filters,
+        metadata.maxYear,
+      );
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filters, metadata, engineTick],
   );
 
   const handleQuickSearch = useCallback(
@@ -562,7 +666,11 @@ export function App() {
       setAnalyzeSubView(target.subView);
     }
     setHelpTopic(null);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (target.openBatchMatch) {
+      setBatchMatchOpen(true);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }, []);
 
   const selectedRaceStat = useMemo(
@@ -663,6 +771,38 @@ export function App() {
     if (horseNames.length > 0) parts.push(`馬:${horseNames.join('・')}`);
     if (keywords.length > 0) parts.push(`検索:${keywords.join('・')}`);
 
+    return parts.filter(Boolean).join(' / ');
+  }, [scopeLabel, filters]);
+
+  const jockeyBatchScopeLabel = useMemo(() => {
+    const parts: string[] = [scopeLabel];
+    if (filters.places.length > 0) {
+      parts.push(
+        filters.places.map((p) => PLACE_LABELS[p] ?? String(p)).join('・'),
+      );
+    }
+    if (filters.surfaces.length > 0) {
+      parts.push(
+        filters.surfaces
+          .map((s) => SURFACE_LABELS[s] ?? '')
+          .filter(Boolean)
+          .join('・'),
+      );
+    }
+    if (filters.distanceBands.length > 0) {
+      parts.push(
+        filters.distanceBands
+          .map((d) => DISTANCE_BAND_LABELS[d] ?? d)
+          .join('・'),
+      );
+    }
+    if (filters.trackConditions.length > 0) {
+      parts.push(
+        filters.trackConditions
+          .map((t) => TRACK_CONDITION_LABELS[t] ?? String(t))
+          .join('・'),
+      );
+    }
     return parts.filter(Boolean).join(' / ');
   }, [scopeLabel, filters]);
 
@@ -806,6 +946,8 @@ export function App() {
                   onQuickSearch={handleQuickSearch}
                   onOpenFeedback={handleOpenFeedback}
                   onOpenHelp={handleOpenHelp}
+                  onOpenBatchMatch={() => setBatchMatchOpen(true)}
+                  onCopyShareUrl={() => void handleCopyShareUrl()}
                 />
               )}
 
@@ -827,6 +969,7 @@ export function App() {
                   onGoSettings={handleGoGeminiSettings}
                   onGoDbSettings={handleGoDbSettings}
                   onOpenHelp={handleOpenHelp}
+                  onOpenBatchMatch={() => setBatchMatchOpen(true)}
                 />
               )}
 
@@ -933,6 +1076,20 @@ export function App() {
               selectedRaceNameId={filters.raceNameId}
               onSelect={handleSelectRace}
               onClose={() => setRacePickerOpen(false)}
+            />
+
+            <BatchMatchModal
+              open={batchMatchOpen}
+              jockeyScopeLabel={jockeyBatchScopeLabel}
+              horseEntities={metadata.horseEntities}
+              jockeyEntities={metadata.jockeyEntities}
+              getHorseSummaries={getBatchHorseSummaries}
+              getJockeySummaries={getBatchJockeySummaries}
+              onApplyHorseFilter={handleApplyBatchHorses}
+              onApplyJockeyFilter={handleApplyBatchJockeys}
+              onAddToCompare={handleAddBatchToCompare}
+              onOpenHelp={handleOpenHelp}
+              onClose={() => setBatchMatchOpen(false)}
             />
 
             <HelpGuideModal

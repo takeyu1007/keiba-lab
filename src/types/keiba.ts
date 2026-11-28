@@ -154,6 +154,40 @@ export interface RaceTimelineEdition {
   third: TimelinePodiumHorse | null;
 }
 
+export interface BatchHorseSummary {
+  horseId: number;
+  horseName: string;
+  total: number;
+  wins: number;
+  seconds: number;
+  thirds: number;
+  others: number;
+  bestFinish: number;
+  latestResultId: number;
+  latestYear: number;
+  latestRaceName: string;
+  latestFinish: number;
+  latestTrack: string;
+  latestTimeStr: string | null;
+  latestJockey: string | null;
+}
+
+export interface BatchJockeySummary {
+  jockeyId: number;
+  jockeyName: string;
+  scopeTotal: number;
+  scopeWins: number;
+  scopeSeconds: number;
+  scopeThirds: number;
+  scopeOthers: number;
+  scopeWinRate: number;
+  scopeShowRate: number;
+  scopeWinRoi: number;
+  allTotal: number;
+  allWins: number;
+  allShows3: number;
+}
+
 export interface ManifestMasterInfo {
   file: string;
   hash?: string;

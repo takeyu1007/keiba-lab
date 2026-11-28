@@ -2,6 +2,8 @@ import {
   ArrowUpDown,
   BarChart3,
   ChevronDown,
+  ClipboardList,
+  Link2,
   List,
   MessageSquarePlus,
   RotateCcw,
@@ -64,6 +66,8 @@ interface AnalyzeTabProps {
   onQuickSearch: (type: 'horse' | 'jockey', name: string) => void;
   onOpenFeedback: (category?: FeedbackCategory) => void;
   onOpenHelp: (topic: HelpTopicId) => void;
+  onOpenBatchMatch: () => void;
+  onCopyShareUrl: () => void;
 }
 
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
@@ -114,6 +118,8 @@ export function AnalyzeTab({
   onQuickSearch,
   onOpenFeedback,
   onOpenHelp,
+  onOpenBatchMatch,
+  onCopyShareUrl,
 }: AnalyzeTabProps) {
   const compareSet = new Set(compareIds);
   const isTrayFull = compareIds.length >= MAX_COMPARE_ITEMS;
@@ -133,6 +139,27 @@ export function AnalyzeTab({
         onOpenFeedback={onOpenFeedback}
         onOpenHelp={onOpenHelp}
       />
+
+      {/* クイックツールバー（出馬表バッチ照合 ＋ URL条件コピー） */}
+      <div className="grid grid-cols-2 gap-1.5 border-b border-slate-200/80 bg-slate-50/90 px-3 py-1.5 dark:border-slate-800/80 dark:bg-slate-900/60">
+        <button
+          type="button"
+          onClick={onOpenBatchMatch}
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-emerald-300/90 bg-white px-2 text-[11px] font-bold text-emerald-800 shadow-2xs transition hover:bg-emerald-50 active:scale-[0.98] dark:border-emerald-500/40 dark:bg-slate-900 dark:text-emerald-300 dark:hover:bg-emerald-500/15"
+        >
+          <ClipboardList className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">出馬表から一括照合</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onCopyShareUrl}
+          className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2 text-[11px] font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-100 active:scale-[0.98] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          <Link2 className="h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
+          <span className="truncate">この条件のURLをコピー</span>
+        </button>
+      </div>
 
       <FilterPanel
         filters={filters}

@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ClipboardList,
   Copy,
   Database,
   ExternalLink,
@@ -54,6 +55,7 @@ interface CompareTabProps {
   onGoSettings: () => void;
   onGoDbSettings: () => void;
   onOpenHelp: (topic: HelpTopicId) => void;
+  onOpenBatchMatch: () => void;
 }
 
 function normalizeIdSignature(ids: number[]): string {
@@ -77,6 +79,7 @@ export function CompareTab({
   onGoSettings,
   onGoDbSettings,
   onOpenHelp,
+  onOpenBatchMatch,
 }: CompareTabProps) {
   const [copied, setCopied] = useState(false);
 
@@ -206,14 +209,24 @@ export function CompareTab({
               「分析・検索」タブの各レース結果カードから、気になる馬を最大
               {MAX_COMPARE_ITEMS}頭までピン留めして横並び比較できます。
             </p>
-            <button
-              type="button"
-              onClick={onGoAnalyze}
-              className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-300 transition active:scale-95 dark:bg-emerald-500/20 dark:text-emerald-300 dark:ring-emerald-500/40"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>分析・検索タブで馬を選ぶ</span>
-            </button>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={onGoAnalyze}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-300 transition active:scale-95 dark:bg-emerald-500/20 dark:text-emerald-300 dark:ring-emerald-500/40"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>分析・検索タブで馬を選ぶ</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenBatchMatch}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 active:scale-95 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+              >
+                <ClipboardList className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>出馬表から一括照合</span>
+              </button>
+            </div>
           </div>
         ) : (
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900/80 dark:shadow-none">

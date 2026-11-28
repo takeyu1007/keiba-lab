@@ -5,6 +5,8 @@ import initSqlJs, {
 } from 'sql.js';
 import type {
   AggregateStats,
+  BatchHorseSummary,
+  BatchJockeySummary,
   CacheLoadSource,
   DataManifest,
   DbMetadata,
@@ -1330,6 +1332,254 @@ export class KeibaDatabaseEngine {
     return ids
       .map((id) => byId.get(id))
       .filter((item): item is RaceResult => Boolean(item));
+  }
+
+  /**
+   * 出馬表バッチ照合用：該当馬IDごとの過去G1通算成績と最新G1レコードを一括取得
+   */
+  queryBatchHorseSummaries(horseIds: number[]): BatchHorseSummary[] {
+    if (horseIds.length === 0) return [];
+    const ph = horseIds.map(() => '?').join(', ');
+
+    const statsSql = `
+      SELECT
+        r.horse_id,
+        mh.horse_name,
+        COUNT(*) AS total,
+        SUM(CASE WHEN r.finish_order = 1 THEN 1 ELSE 0 END) AS wins,
+        SUM(CASE WHEN r.finish_order = 2 THEN 1 ELSE 0 END) AS seconds,
+        SUM(CASE WHEN r.finish_order = 3 THEN 1 ELSE 0 END) AS thirds,
+        SUM(CASE WHEN r.finish_order >= 4 THEN 1 ELSE 0 END) AS others,
+        MIN(r.finish_order) AS best_finish
+      FROM all_race_results r
+      JOIN master.master_horses mh ON r.horse_id = mh.horse_id
+      WHERE r.horse_id IN (${ph})
+      GROUP BY r.horse_id;
+    `;
+
+    const latestSql = `
+      SELECT
+        r.horse_id,
+        r.id,
+        r.race_date,
+        r.race_year,
+        mr.race_name,
+        r.finish_order,
+        r.track_condition,
+        r.finish_time,
+        mj.jockey_name
+      FROM all_race_results r
+      JOIN master.master_races mr ON r.race_name_id = mr.race_name_id
+      LEFT JOIN master.master_jockeys mj ON r.jockey_id = mj.jockey_id
+      WHERE r.horse_id IN (${ph})
+      ORDER BY r.race_date DESC, r.id DESC;
+    `;
+
+    const latestByHorse = new Map<
+      number,
+      {
+        id: number;
+        year: number;
+        raceName: string;
+        finish: number;
+        track: string;
+        timeStr: string | null;
+        jockey: string | null;
+      }
+    >();
+
+    const lStmt = this.mainDb.prepare(latestSql);
+    try {
+      lStmt.bind(horseIds);
+      while (lStmt.step()) {
+        const obj = lStmt.getAsObject();
+        const hid = Number(obj.horse_id);
+        if (latestByHorse.has(hid)) continue;
+        const tc = Number(obj.track_condition);
+        const ft =
+          obj.finish_time === null || obj.finish_time === undefined
+            ? null
+            : Number(obj.finish_time);
+        latestByHorse.set(hid, {
+          id: Number(obj.id),
+          year: Number(obj.race_year),
+          raceName: String(obj.race_name),
+          finish: Number(obj.finish_order),
+          track: TRACK_CONDITION_LABELS[tc] ?? String(tc),
+          timeStr: decodeFinishTime(ft),
+          jockey:
+            obj.jockey_name === null || obj.jockey_name === undefined
+              ? null
+              : String(obj.jockey_name),
+        });
+      }
+    } finally {
+      lStmt.free();
+    }
+
+    const byHorse = new Map<number, BatchHorseSummary>();
+    const sStmt = this.mainDb.prepare(statsSql);
+    try {
+      sStmt.bind(horseIds);
+      while (sStmt.step()) {
+        const obj = sStmt.getAsObject();
+        const hid = Number(obj.horse_id);
+        const latest = latestByHorse.get(hid);
+        if (!latest) continue;
+        byHorse.set(hid, {
+          horseId: hid,
+          horseName: String(obj.horse_name),
+          total: Number(obj.total ?? 0),
+          wins: Number(obj.wins ?? 0),
+          seconds: Number(obj.seconds ?? 0),
+          thirds: Number(obj.thirds ?? 0),
+          others: Number(obj.others ?? 0),
+          bestFinish: Number(obj.best_finish ?? 99),
+          latestResultId: latest.id,
+          latestYear: latest.year,
+          latestRaceName: latest.raceName,
+          latestFinish: latest.finish,
+          latestTrack: latest.track,
+          latestTimeStr: latest.timeStr,
+          latestJockey: latest.jockey,
+        });
+      }
+    } finally {
+      sStmt.free();
+    }
+
+    return horseIds
+      .map((hid) => byHorse.get(hid))
+      .filter((item): item is BatchHorseSummary => Boolean(item));
+  }
+
+  /**
+   * 出馬表バッチ照合用：該当騎手IDごとの「現在選択レース・コース条件」成績と全G1通算成績を一括取得
+   */
+  queryBatchJockeySummaries(
+    jockeyIds: number[],
+    filters: FilterState,
+    maxYear: number,
+  ): BatchJockeySummary[] {
+    if (jockeyIds.length === 0) return [];
+    const ph = jockeyIds.map(() => '?').join(', ');
+
+    // スコープ条件（レース・グレード・競馬場・コース・距離帯・年・馬場）を引き継ぎ、検索チップや馬個別属性は除外
+    const scopeFilters: FilterState = {
+      ...DEFAULT_FILTER_STATE,
+      raceNameId: filters.raceNameId,
+      grades: filters.grades,
+      places: filters.places,
+      surfaces: filters.surfaces,
+      distanceBands: filters.distanceBands,
+      year: filters.year,
+      trackConditions: filters.trackConditions,
+    };
+    const { whereSql, params: scopeParams } = buildWhereClause(
+      scopeFilters,
+      maxYear,
+      this.searchIndex,
+    );
+    const scopeWhere = whereSql
+      ? `${whereSql} AND r.jockey_id IN (${ph})`
+      : `WHERE r.jockey_id IN (${ph})`;
+
+    const scopeSql = `
+      SELECT
+        r.jockey_id,
+        COUNT(*) AS total,
+        SUM(CASE WHEN r.finish_order = 1 THEN 1 ELSE 0 END) AS wins,
+        SUM(CASE WHEN r.finish_order = 2 THEN 1 ELSE 0 END) AS seconds,
+        SUM(CASE WHEN r.finish_order = 3 THEN 1 ELSE 0 END) AS thirds,
+        SUM(CASE WHEN r.finish_order >= 4 THEN 1 ELSE 0 END) AS others,
+        SUM(CASE WHEN r.finish_order = 1 THEN COALESCE(r.odds, 0) ELSE 0 END) AS win_odds_sum
+      FROM all_race_results r
+      ${scopeWhere}
+      GROUP BY r.jockey_id;
+    `;
+
+    const allSql = `
+      SELECT
+        r.jockey_id,
+        mj.jockey_name,
+        COUNT(*) AS total,
+        SUM(CASE WHEN r.finish_order = 1 THEN 1 ELSE 0 END) AS wins,
+        SUM(CASE WHEN r.finish_order <= 3 THEN 1 ELSE 0 END) AS shows3
+      FROM all_race_results r
+      JOIN master.master_jockeys mj ON r.jockey_id = mj.jockey_id
+      WHERE r.jockey_id IN (${ph})
+      GROUP BY r.jockey_id;
+    `;
+
+    const scopeMap = new Map<
+      number,
+      {
+        total: number;
+        wins: number;
+        seconds: number;
+        thirds: number;
+        others: number;
+        winOddsSum: number;
+      }
+    >();
+
+    const scStmt = this.mainDb.prepare(scopeSql);
+    try {
+      scStmt.bind([...scopeParams, ...jockeyIds]);
+      while (scStmt.step()) {
+        const obj = scStmt.getAsObject();
+        scopeMap.set(Number(obj.jockey_id), {
+          total: Number(obj.total ?? 0),
+          wins: Number(obj.wins ?? 0),
+          seconds: Number(obj.seconds ?? 0),
+          thirds: Number(obj.thirds ?? 0),
+          others: Number(obj.others ?? 0),
+          winOddsSum: Number(obj.win_odds_sum ?? 0),
+        });
+      }
+    } finally {
+      scStmt.free();
+    }
+
+    const byJockey = new Map<number, BatchJockeySummary>();
+    const allStmt = this.mainDb.prepare(allSql);
+    try {
+      allStmt.bind(jockeyIds);
+      while (allStmt.step()) {
+        const obj = allStmt.getAsObject();
+        const jid = Number(obj.jockey_id);
+        const sc = scopeMap.get(jid) ?? {
+          total: 0,
+          wins: 0,
+          seconds: 0,
+          thirds: 0,
+          others: 0,
+          winOddsSum: 0,
+        };
+        const shows = sc.wins + sc.seconds + sc.thirds;
+        byJockey.set(jid, {
+          jockeyId: jid,
+          jockeyName: String(obj.jockey_name),
+          scopeTotal: sc.total,
+          scopeWins: sc.wins,
+          scopeSeconds: sc.seconds,
+          scopeThirds: sc.thirds,
+          scopeOthers: sc.others,
+          scopeWinRate: sc.total > 0 ? (sc.wins / sc.total) * 100 : 0,
+          scopeShowRate: sc.total > 0 ? (shows / sc.total) * 100 : 0,
+          scopeWinRoi: sc.total > 0 ? (sc.winOddsSum / sc.total) * 100 : 0,
+          allTotal: Number(obj.total ?? 0),
+          allWins: Number(obj.wins ?? 0),
+          allShows3: Number(obj.shows3 ?? 0),
+        });
+      }
+    } finally {
+      allStmt.free();
+    }
+
+    return jockeyIds
+      .map((jid) => byJockey.get(jid))
+      .filter((item): item is BatchJockeySummary => Boolean(item));
   }
 
   close(): void {

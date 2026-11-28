@@ -4,6 +4,7 @@ export type HelpTopicId =
   | 'overview'
   | 'summary'
   | 'search_filter'
+  | 'batch_match'
   | 'trends_ai'
   | 'compare_ai'
   | 'settings_db'
@@ -12,6 +13,7 @@ export type HelpTopicId =
 export interface HelpJumpTarget {
   tab: ActiveTab;
   subView?: 'list' | 'trends';
+  openBatchMatch?: boolean;
   label: string;
 }
 
@@ -66,6 +68,18 @@ export const SITEMAP_GROUPS: readonly SitemapTabGroup[] = [
           '漢字・かな・ローマ字で候補表示。騎手/馬の複数選択や、枠順・脚質・馬場・人気帯のOR組み合わせに対応。',
         helpTopic: 'search_filter',
         jumpTarget: { tab: 'analyze', subView: 'list', label: '検索を開く' },
+      },
+      {
+        title: '出馬表バッチ照合＆URL条件共有',
+        summary:
+          'JRA公式やnetkeibaの出馬表コピペから過去G1出走馬・騎手成績を一括照合。現在の絞り込み条件はURLで丸ごと共有できます。',
+        helpTopic: 'batch_match',
+        jumpTarget: {
+          tab: 'analyze',
+          subView: 'list',
+          openBatchMatch: true,
+          label: '出馬表照合を開く',
+        },
       },
       {
         title: '傾向集計・開催年表・AI 言語化',
@@ -199,6 +213,38 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
       },
     ],
   },
+  batch_match: {
+    id: 'batch_match',
+    shortTitle: '出馬表・共有',
+    title: '出馬表バッチ照合＆URL共有',
+    subtitle: '週末の出馬表コピペから一括分析・絞り込みURLを即シェア',
+    badge: '分析・検索',
+    jumpTarget: {
+      tab: 'analyze',
+      subView: 'list',
+      openBatchMatch: true,
+      label: '出馬表照合を開く',
+    },
+    points: [
+      {
+        heading: 'JRA・netkeiba の出馬表をそのまま貼り付け',
+        body: '枠番・馬番・性齢・斤量・調教師などが混ざったテキストを丸ごと貼り付けるだけで、マスタ辞書と照合し「過去G1出走歴のある馬」と「該当騎手」を自動抽出します。馬名を改行・カンマ区切りで手入力してもOKです。',
+        example: '例：1 1 ドウデュース 牡5 58.0 武 豊 ／ ドウデュース, ジャスティンパレス',
+      },
+      {
+        heading: '分析フィルタ適用 ＆ 比較トレイへ一括追加',
+        body: 'マッチした馬にチェックを入れ、「分析フィルタに適用」で過去G1実績を一括表示、または「比較トレイへ追加（最大5頭）」で各馬の最新G1レコードをそのまま横並び比較＆AI整理へ送れます。',
+      },
+      {
+        heading: '該当騎手の選択レース／同コース成績サマリー',
+        body: '「該当騎手成績」タブでは、現在選択中のレース・競馬場・コース・距離帯・開催年条件における各騎手の成績（件数・着度数・複勝率・単回収）を一覧表示します。',
+      },
+      {
+        heading: 'この条件のURLをコピー（フル条件共有）',
+        body: '選択中のレース・馬/騎手チップ・開催年・競馬場・コース・距離・枠・脚質・馬場・人気・並び替え・表示タブをすべてURLハッシュへ反映します。コピーしたURLをLINEやDiscordで開くと同じ分析画面をそのまま再現できます。',
+      },
+    ],
+  },
   trends_ai: {
     id: 'trends_ai',
     shortTitle: '傾向・AI',
@@ -304,6 +350,7 @@ export const HELP_TOPIC_ORDER: readonly HelpTopicId[] = [
   'overview',
   'summary',
   'search_filter',
+  'batch_match',
   'trends_ai',
   'compare_ai',
   'settings_db',
