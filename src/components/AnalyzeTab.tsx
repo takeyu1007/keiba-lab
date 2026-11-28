@@ -32,9 +32,13 @@ interface AnalyzeTabProps {
 
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: 'year_finish', label: '開催年・着順' },
+  { value: 'finish_asc', label: '着順順（1着→）' },
+  { value: 'upset_top3', label: '馬券内の穴順（激走順）' },
   { value: 'time_asc', label: '走破タイム速い順' },
   { value: 'last3f_asc', label: '上がり3F速い順' },
-  { value: 'popularity_asc', label: '人気順' },
+  { value: 'popularity_asc', label: '人気順（1人気→）' },
+  { value: 'odds_desc', label: '単勝オッズ高い順' },
+  { value: 'frame_horse_asc', label: '枠番・馬番順（内→外）' },
 ];
 
 export function AnalyzeTab({

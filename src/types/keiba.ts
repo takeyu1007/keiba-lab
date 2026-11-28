@@ -44,7 +44,15 @@ export type YearFilter =
 export type FrameBand = 'inner' | 'middle' | 'outer';
 export type TrackFilter = 'good' | 'soft';
 export type PopularityBand = 'fav' | 'mid' | 'long';
-export type SortKey = 'year_finish' | 'time_asc' | 'last3f_asc' | 'popularity_asc';
+export type SortKey =
+  | 'year_finish'
+  | 'finish_asc'
+  | 'upset_top3'
+  | 'time_asc'
+  | 'last3f_asc'
+  | 'popularity_asc'
+  | 'odds_desc'
+  | 'frame_horse_asc';
 
 export interface FilterState {
   query: string;

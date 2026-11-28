@@ -637,12 +637,20 @@ function buildWhereClause(
 
 function buildOrderByClause(sortBy: FilterState['sortBy']): string {
   switch (sortBy) {
+    case 'finish_asc':
+      return 'ORDER BY r.finish_order ASC, r.race_year DESC, r.horse_no ASC';
+    case 'upset_top3':
+      return 'ORDER BY CASE WHEN r.finish_order <= 3 THEN 0 ELSE 1 END ASC, CASE WHEN r.odds IS NULL THEN 1 ELSE 0 END ASC, r.odds DESC, r.finish_order ASC, r.race_year DESC';
     case 'time_asc':
       return 'ORDER BY CASE WHEN r.finish_time IS NULL THEN 1 ELSE 0 END ASC, r.finish_time ASC, r.race_year DESC';
     case 'last3f_asc':
       return 'ORDER BY CASE WHEN r.last_3f IS NULL THEN 1 ELSE 0 END ASC, r.last_3f ASC, r.finish_order ASC';
     case 'popularity_asc':
       return 'ORDER BY CASE WHEN r.popularity IS NULL THEN 1 ELSE 0 END ASC, r.popularity ASC, r.race_year DESC';
+    case 'odds_desc':
+      return 'ORDER BY CASE WHEN r.odds IS NULL THEN 1 ELSE 0 END ASC, r.odds DESC, r.finish_order ASC, r.race_year DESC';
+    case 'frame_horse_asc':
+      return 'ORDER BY r.frame_no ASC, r.horse_no ASC, r.race_year DESC';
     case 'year_finish':
     default:
       return 'ORDER BY r.race_year DESC, r.finish_order ASC, r.horse_no ASC';

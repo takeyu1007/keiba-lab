@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -20,6 +21,7 @@ import {
   RefreshCw,
   Save,
   Settings,
+  SlidersHorizontal,
   Sun,
   Trash2,
 } from 'lucide-react';
@@ -28,7 +30,9 @@ import type { ResolvedTheme, ThemePreference } from '../lib/theme';
 import {
   DEFAULT_GEMINI_MODEL,
   GEMINI_MODEL_PRESETS,
+  listAvailableGeminiModels,
   testGeminiConnection,
+  type AvailableGeminiModel,
   type GeminiConfig,
 } from '../lib/gemini';
 import type { FeedbackCategory } from '../lib/feedback';
@@ -68,6 +72,12 @@ type ConnectionTestState =
   | { status: 'success'; elapsedMs: number; model: string }
   | { status: 'error'; message: string };
 
+type ModelListState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'loaded'; models: AvailableGeminiModel[] }
+  | { status: 'error'; message: string };
+
 export function SettingsTab({
   metadata,
   themePreference,
@@ -101,12 +111,13 @@ export function SettingsTab({
   const isPresetModel = (modelId: string) =>
     GEMINI_MODEL_PRESETS.some((p) => p.id === modelId);
 
-  const [useCustomModel, setUseCustomModel] = useState(
+  const isCustomModelActive = !isPresetModel(geminiConfig.model);
+  const [advancedModelOpen, setAdvancedModelOpen] = useState(
     () => !isPresetModel(geminiConfig.model),
   );
-  const [customModelInput, setCustomModelInput] = useState(() =>
-    isPresetModel(geminiConfig.model) ? '' : geminiConfig.model,
-  );
+  const [modelListState, setModelListState] = useState<ModelListState>({
+    status: 'idle',
+  });
   const [testState, setTestState] = useState<ConnectionTestState>({
     status: 'idle',
   });
@@ -122,9 +133,7 @@ export function SettingsTab({
     ? new Date(metadata.generatedAt).toLocaleString('ja-JP')
     : '-';
 
-  const effectiveModel = useCustomModel
-    ? customModelInput.trim() || geminiConfig.model || DEFAULT_GEMINI_MODEL
-    : geminiConfig.model;
+  const effectiveModel = geminiConfig.model || DEFAULT_GEMINI_MODEL;
 
   const candidateKey = apiKeyInput.trim();
 
@@ -141,28 +150,36 @@ export function SettingsTab({
     setApiKeyInput('');
     setKeyEditorOpen(false);
     setTestState({ status: 'idle' });
+    setModelListState({ status: 'idle' });
     onClearGeminiApiKey();
   };
 
-  const handleSelectPresetModel = (modelId: string) => {
-    setUseCustomModel(false);
+  const handleSelectModel = (modelId: string) => {
     setTestState({ status: 'idle' });
     onChangeGeminiModel(modelId);
   };
 
-  const handleSelectCustomModel = () => {
-    setUseCustomModel(true);
-    setTestState({ status: 'idle' });
-    if (!customModelInput && !isPresetModel(geminiConfig.model)) {
-      setCustomModelInput(geminiConfig.model);
+  const handleFetchAvailableModels = async () => {
+    const keyToUse = candidateKey || geminiConfig.apiKey;
+    if (!keyToUse) {
+      setModelListState({
+        status: 'error',
+        message: '先に Gemini APIキーを入力または保存してください。',
+      });
+      return;
     }
-  };
 
-  const handleSaveCustomModel = () => {
-    const trimmed = customModelInput.trim();
-    if (!trimmed) return;
-    setTestState({ status: 'idle' });
-    onChangeGeminiModel(trimmed);
+    setModelListState({ status: 'loading' });
+    try {
+      const models = await listAvailableGeminiModels(keyToUse);
+      setModelListState({ status: 'loaded', models });
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'モデル一覧の取得に失敗しました。';
+      setModelListState({ status: 'error', message });
+    }
   };
 
   const handleRunConnectionTest = async () => {
@@ -421,135 +438,185 @@ export function SettingsTab({
             </div>
           )}
 
-          {/* 使用モデル選択（縦並びラジオカード UI） */}
-          <div className="mt-4 space-y-2 border-t border-slate-200 pt-3.5 dark:border-slate-800">
+          {/* 使用モデル選択（2択タブ ＋ 折りたたみ上級者設定でAPI実在モデル一覧取得） */}
+          <div className="mt-4 space-y-2.5 border-t border-slate-200 pt-3.5 dark:border-slate-800">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                使用モデル
+                AIの動作モード
               </span>
-              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-violet-300">
+              <code className="max-w-[60%] truncate rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-violet-300">
                 {geminiConfig.model}
               </code>
             </div>
 
+            {/* 基本の2択タブ */}
             <div
               role="radiogroup"
-              aria-label="使用するGeminiモデル"
-              className="space-y-2"
+              aria-label="AIの動作モード"
+              className="grid grid-cols-2 gap-2"
             >
               {GEMINI_MODEL_PRESETS.map((preset) => {
-                const selected =
-                  !useCustomModel && geminiConfig.model === preset.id;
+                const selected = geminiConfig.model === preset.id;
                 return (
                   <button
                     key={preset.id}
                     type="button"
                     role="radio"
                     aria-checked={selected}
-                    onClick={() => handleSelectPresetModel(preset.id)}
-                    className={`flex w-full items-start gap-2.5 rounded-xl border p-3 text-left transition active:scale-[0.99] ${
+                    onClick={() => handleSelectModel(preset.id)}
+                    className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition active:scale-[0.98] ${
                       selected
-                        ? 'border-violet-500 bg-violet-50/80 ring-1 ring-violet-500/30 dark:border-violet-400/70 dark:bg-violet-500/15 dark:ring-violet-400/20'
+                        ? 'border-violet-500 bg-violet-50/90 ring-1 ring-violet-500/30 dark:border-violet-400/70 dark:bg-violet-500/15 dark:ring-violet-400/20'
                         : 'border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-slate-700'
                     }`}
                   >
-                    <span
-                      className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
-                        selected
-                          ? 'border-violet-600 dark:border-violet-400'
-                          : 'border-slate-400 dark:border-slate-600'
-                      }`}
-                    >
-                      {selected && (
-                        <span className="h-2 w-2 rounded-full bg-violet-600 dark:bg-violet-400" />
-                      )}
-                    </span>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100">
-                          {preset.id}
-                        </span>
-                        <span
-                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                            selected
-                              ? 'bg-violet-600/15 text-violet-800 dark:bg-violet-400/20 dark:text-violet-200'
-                              : 'bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
-                          }`}
-                        >
-                          {preset.tag}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                        {preset.description}
-                      </p>
+                    <div className="flex w-full items-center justify-between gap-1">
+                      <span
+                        className={`text-xs font-bold ${
+                          selected
+                            ? 'text-violet-900 dark:text-violet-100'
+                            : 'text-slate-800 dark:text-slate-200'
+                        }`}
+                      >
+                        {preset.label}
+                      </span>
+                      <span
+                        className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                          selected
+                            ? 'bg-violet-600 text-white dark:bg-violet-400 dark:text-slate-950'
+                            : 'bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                        }`}
+                      >
+                        {preset.tag}
+                      </span>
                     </div>
+                    <p className="mt-1 text-[10px] leading-snug text-slate-500 dark:text-slate-400">
+                      {preset.description}
+                    </p>
+                    <span className="mt-1.5 w-full truncate font-mono text-[9px] text-slate-400 dark:text-slate-500">
+                      {preset.id}
+                    </span>
                   </button>
                 );
               })}
+            </div>
 
-              {/* カスタムモデルID選択カード */}
-              <div
-                className={`rounded-xl border transition ${
-                  useCustomModel
-                    ? 'border-violet-500 bg-violet-50/80 ring-1 ring-violet-500/30 dark:border-violet-400/70 dark:bg-violet-500/15 dark:ring-violet-400/20'
-                    : 'border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-950/60 dark:hover:border-slate-700'
-                }`}
+            {/* 折りたたみ：上級者向け（APIから利用可能なモデル一覧を取得して選択） */}
+            <div className="rounded-xl border border-slate-200/90 bg-slate-50/70 dark:border-slate-800/90 dark:bg-slate-950/40">
+              <button
+                type="button"
+                onClick={() => setAdvancedModelOpen((prev) => !prev)}
+                aria-expanded={advancedModelOpen}
+                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[11px] font-medium text-slate-600 transition hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
               >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={useCustomModel}
-                  onClick={handleSelectCustomModel}
-                  className="flex w-full items-start gap-2.5 p-3 text-left"
-                >
-                  <span
-                    className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
-                      useCustomModel
-                        ? 'border-violet-600 dark:border-violet-400'
-                        : 'border-slate-400 dark:border-slate-600'
-                    }`}
-                  >
-                    {useCustomModel && (
-                      <span className="h-2 w-2 rounded-full bg-violet-600 dark:bg-violet-400" />
-                    )}
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
+                  <span className="truncate">
+                    上級者向け設定（別のモデルを選ぶ）
                   </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                      カスタムモデルIDを指定
-                    </div>
-                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      任意の Gemini モデルIDを直接入力して使用します
-                    </p>
-                  </div>
-                </button>
-
-                {useCustomModel && (
-                  <div className="flex items-center gap-1.5 px-3 pb-3">
-                    <input
-                      type="text"
-                      value={customModelInput}
-                      onChange={(e) => {
-                        setCustomModelInput(e.target.value);
-                        setTestState({ status: 'idle' });
-                      }}
-                      placeholder="例: gemini-2.5-flash"
-                      aria-label="カスタムモデルID"
-                      autoComplete="off"
-                      spellCheck={false}
-                      className="h-10 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 font-mono text-base text-slate-900 placeholder:font-sans placeholder:text-xs placeholder:text-slate-400 focus:border-violet-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleSaveCustomModel}
-                      disabled={customModelInput.trim().length === 0}
-                      className="h-10 shrink-0 rounded-xl bg-violet-600 px-3 text-xs font-semibold text-white transition hover:bg-violet-700 active:scale-95 disabled:opacity-50 dark:bg-violet-500 dark:text-slate-950 dark:hover:bg-violet-400"
-                    >
-                      適用
-                    </button>
-                  </div>
+                  {isCustomModelActive && (
+                    <span className="shrink-0 rounded-full bg-violet-100 px-1.5 py-0.5 text-[9px] font-bold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                      変更中
+                    </span>
+                  )}
+                </span>
+                {advancedModelOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                 )}
-              </div>
+              </button>
+
+              {advancedModelOpen && (
+                <div className="space-y-2.5 border-t border-slate-200/80 px-3 py-2.5 dark:border-slate-800/80">
+                  <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                    普段は上の2択のままで問題ありません。別の世代や新モデルを試したい場合は、APIキーで実際に使えるモデル一覧を取得して選べます。
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleFetchAvailableModels()}
+                    disabled={
+                      modelListState.status === 'loading' ||
+                      (candidateKey.length === 0 && !hasSavedKey)
+                    }
+                    className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    {modelListState.status === 'loading' ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>モデル一覧を取得中...</span>
+                      </>
+                    ) : (
+                      <>
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>
+                          {modelListState.status === 'loaded'
+                            ? '利用可能なモデル一覧を再取得'
+                            : '利用可能なモデル一覧を取得'}
+                        </span>
+                      </>
+                    )}
+                  </button>
+
+                  {candidateKey.length === 0 && !hasSavedKey && (
+                    <p className="text-[10px] text-slate-400 dark:text-slate-500">
+                      ※ 先に上で API キーを入力・保存すると一覧を取得できます。
+                    </p>
+                  )}
+
+                  {modelListState.status === 'error' && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-1.5 rounded-lg border border-rose-300 bg-rose-50 p-2 text-[11px] text-rose-800 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-200"
+                    >
+                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>{modelListState.message}</span>
+                    </div>
+                  )}
+
+                  {modelListState.status === 'loaded' && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                        <span>
+                          タップしてモデルを切り替え（{modelListState.models.length}件）
+                        </span>
+                      </div>
+                      <div className="max-h-52 space-y-1 overflow-y-auto pr-0.5">
+                        {modelListState.models.map((m) => {
+                          const selected = geminiConfig.model === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => handleSelectModel(m.id)}
+                              className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition active:scale-[0.99] ${
+                                selected
+                                  ? 'border-violet-500 bg-violet-50 text-violet-900 dark:border-violet-400/70 dark:bg-violet-500/15 dark:text-violet-100'
+                                  : 'border-slate-200 bg-white text-slate-800 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900/80 dark:text-slate-200 dark:hover:border-slate-700'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate font-mono text-[11px] font-bold">
+                                  {m.id}
+                                </div>
+                                {m.displayName !== m.id && (
+                                  <div className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+                                    {m.displayName}
+                                  </div>
+                                )}
+                              </div>
+                              {selected && (
+                                <Check className="h-3.5 w-3.5 shrink-0 text-violet-600 dark:text-violet-400" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 

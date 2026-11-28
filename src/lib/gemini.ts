@@ -7,6 +7,7 @@ export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 export interface GeminiModelPreset {
   id: string;
+  label: string;
   tag: string;
   description: string;
 }
@@ -14,15 +15,23 @@ export interface GeminiModelPreset {
 export const GEMINI_MODEL_PRESETS: GeminiModelPreset[] = [
   {
     id: 'gemini-3.5-flash-lite',
-    tag: '推奨・高速・低コスト',
-    description: '軽量・高速。日常のデータ傾向整理に最適',
+    label: '標準・速い',
+    tag: 'おすすめ',
+    description: '軽量・高速。普段のデータ整理に最適',
   },
   {
     id: 'gemini-3.8-flash',
-    tag: '高精度分析',
+    label: 'じっくり高精度',
+    tag: '高精度',
     description: 'より詳しい多角的な比較整理向け',
   },
 ];
+
+export interface AvailableGeminiModel {
+  id: string;
+  displayName: string;
+  description: string;
+}
 
 export const USER_FOCUS_QUICK_CHIPS: readonly string[] = [
   '騎手・乗り替わりの影響',
@@ -537,4 +546,114 @@ export async function analyzeCompareItemsWithGemini(
     elapsedMs,
     totalTokens: data.usageMetadata?.totalTokenCount ?? null,
   };
+}
+
+interface GeminiModelsListResponse {
+  models?: Array<{
+    name?: string;
+    displayName?: string;
+    description?: string;
+    supportedGenerationMethods?: string[];
+  }>;
+  error?: {
+    code?: number;
+    message?: string;
+    status?: string;
+  };
+}
+
+const EXCLUDED_MODEL_KEYWORDS = [
+  'embedding',
+  'imagen',
+  'veo',
+  'tts',
+  'audio',
+  'robotics',
+  'computer-use',
+  'aqa',
+  'bison',
+  'gecko',
+];
+
+/**
+ * ユーザーの API キーで利用可能な generateContent 対応 Gemini モデル一覧を取得する
+ */
+export async function listAvailableGeminiModels(
+  apiKey: string,
+): Promise<AvailableGeminiModel[]> {
+  const trimmedKey = apiKey.trim();
+  if (!trimmedKey) {
+    throw new GeminiApiError(
+      '先に Gemini APIキーを入力または保存してから一覧を取得してください。',
+    );
+  }
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(
+    trimmedKey,
+  )}`;
+
+  let res: Response;
+  try {
+    res = await fetch(url, { method: 'GET' });
+  } catch {
+    throw new GeminiApiError(
+      'ネットワーク接続に失敗しました。インターネット接続を確認してください。',
+    );
+  }
+
+  let data: GeminiModelsListResponse = {};
+  try {
+    data = (await res.json()) as GeminiModelsListResponse;
+  } catch {
+    // ignore non-JSON body
+  }
+
+  if (!res.ok) {
+    throw new GeminiApiError(
+      formatGeminiError(
+        res.status,
+        'models.list',
+        data.error?.message,
+        data.error?.status,
+      ),
+      res.status,
+      data.error?.message,
+    );
+  }
+
+  const rawModels = Array.isArray(data.models) ? data.models : [];
+  const filtered: AvailableGeminiModel[] = [];
+
+  for (const item of rawModels) {
+    const rawName = item.name ?? '';
+    if (!rawName.startsWith('models/gemini-')) continue;
+
+    const methods = Array.isArray(item.supportedGenerationMethods)
+      ? item.supportedGenerationMethods
+      : [];
+    if (!methods.includes('generateContent')) continue;
+
+    const id = rawName.replace(/^models\//, '');
+    const lowerId = id.toLowerCase();
+    if (EXCLUDED_MODEL_KEYWORDS.some((kw) => lowerId.includes(kw))) continue;
+
+    filtered.push({
+      id,
+      displayName: (item.displayName || id).trim(),
+      description: (item.description || '').trim(),
+    });
+  }
+
+  // 新しい世代・flash/pro を上に出やすく降順ソート
+  filtered.sort((a, b) =>
+    b.id.localeCompare(a.id, 'en', { numeric: true, sensitivity: 'base' }),
+  );
+
+  if (filtered.length === 0) {
+    throw new GeminiApiError(
+      '利用可能なテキスト生成モデルが見つかりませんでした。APIキーの権限をご確認ください。',
+    );
+  }
+
+  return filtered;
 }
