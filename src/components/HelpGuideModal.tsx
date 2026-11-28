@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ActiveTab } from '../types/keiba';
+import { resolveAssetUrl } from '../lib/db';
 import {
   HELP_TOPIC_ORDER,
   HELP_TOPICS,
@@ -242,6 +243,26 @@ export function HelpGuideModal({
                     <p className="mt-1.5 rounded-lg bg-white px-2.5 py-1.5 text-[11px] leading-relaxed text-emerald-800 ring-1 ring-emerald-200/80 dark:bg-slate-950/70 dark:text-emerald-300 dark:ring-emerald-500/25">
                       {pt.example}
                     </p>
+                  )}
+                  {pt.images && pt.images.length > 0 && (
+                    <div className="mt-2.5 space-y-2">
+                      {pt.images.map((img) => (
+                        <figure
+                          key={img.src}
+                          className="overflow-hidden rounded-xl border border-slate-200 bg-slate-950 dark:border-slate-700"
+                        >
+                          <img
+                            src={resolveAssetUrl(img.src)}
+                            alt={img.alt}
+                            loading="lazy"
+                            className="mx-auto max-h-[340px] w-full object-contain"
+                          />
+                          <figcaption className="border-t border-slate-800 bg-slate-900/95 px-2.5 py-1.5 text-[10px] font-medium text-slate-200">
+                            {img.caption}
+                          </figcaption>
+                        </figure>
+                      ))}
+                    </div>
                   )}
                   {pt.links && pt.links.length > 0 && (
                     <div className="mt-2 space-y-1.5">

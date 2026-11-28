@@ -23,10 +23,17 @@ export interface HelpExternalLink {
   url: string;
 }
 
+export interface HelpGuideImage {
+  src: string;
+  alt: string;
+  caption: string;
+}
+
 export interface HelpPoint {
   heading: string;
   body: string;
   example?: string;
+  images?: readonly HelpGuideImage[];
   links?: readonly HelpExternalLink[];
 }
 
@@ -274,9 +281,27 @@ export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
     },
     points: [
       {
-        heading: 'JRA・netkeiba の出馬表をそのまま貼り付け',
-        body: '枠番・馬番・性齢・斤量・調教師などが混ざったテキストを丸ごと貼り付けるだけで、マスタ辞書と照合し「過去G1出走歴のある馬」と「該当騎手」を自動抽出します。馬名を改行・カンマ区切りで手入力してもOKです。',
-        example: '例：1 1 ドウデュース 牡5 58.0 武 豊 ／ ドウデュース, ジャスティンパレス',
+        heading: 'スマホ・PC でのコピー＆貼り付け手順',
+        body: '① JRA公式または netkeiba の出馬表ページを開く（リンクタブから開けます） ② 【スマホ】1番の馬名付近を長押し→ハンドルを最終番まで下にドラッグして「コピー」 ／ 【PC】1番〜最終番までマウスでドラッグしてコピー ③ この入力枠にそのまま貼り付ければ自動で抽出されます。',
+        example:
+          'コツ：枠番・性齢・斤量・オッズ・調教師名などは消さずにそのまま貼ってOK！ただしページ全体を「すべて選択」するとニュース欄の別の馬まで拾うため、出馬表の1番〜最終番の範囲だけ選ぶのがおすすめです。',
+        images: [
+          {
+            src: 'images/batch-guide/step01-copy.webp',
+            alt: '出馬表の1番から最終番まで選択して「コピー」をタップする手順',
+            caption: '① 出馬表の1番〜最終番をドラッグ選択して「コピー」',
+          },
+          {
+            src: 'images/batch-guide/step02-paste.webp',
+            alt: 'Keiba Labの出馬表から一括照合へ貼り付けて自動抽出された結果画面',
+            caption: '② そのまま貼り付けるだけで過去G1出走馬＆騎手を自動抽出',
+          },
+        ],
+      },
+      {
+        heading: '手入力やサンプルでも利用可能',
+        body: '気になる数頭だけを改行・スペース・カンマ区切りで手入力しても一括照合できます。初めて試すときはモーダル右上の「✨ サンプル」ボタンで動きを確認できます。',
+        example: '例：ドウデュース, ジャスティンパレス、シンエンペラー',
       },
       {
         heading: '分析フィルタ適用 ＆ 比較トレイへ一括追加',

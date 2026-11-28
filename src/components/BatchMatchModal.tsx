@@ -20,6 +20,7 @@ import {
   matchRacecardText,
   SAMPLE_RACECARD_TEXT,
 } from '../lib/batchMatch';
+import { resolveAssetUrl } from '../lib/db';
 import { formatPercent, getFinishBadgeStyle } from '../lib/format';
 import { MAX_COMPARE_ITEMS } from '../lib/storage';
 import { HelpIconButton } from './HelpGuideModal';
@@ -270,13 +271,53 @@ export function BatchMatchModal({
         {/* 照合結果リスト */}
         <div className="flex-1 overflow-y-auto px-4 py-3">
           {rawText.trim().length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-7 text-center dark:border-slate-800 dark:bg-slate-900/40">
-              <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                上の枠に出馬表テキストを貼り付けてください
+            <div className="space-y-2.5 rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-3.5 text-left dark:border-slate-800 dark:bg-slate-900/40">
+              <div className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                かんたん3ステップ（スマホ・PC対応）
+              </div>
+              <ol className="list-decimal space-y-1.5 pl-4 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                <li>
+                  JRA公式 または netkeiba の「出馬表」ページを開く
+                </li>
+                <li>
+                  <strong className="text-slate-800 dark:text-slate-100">
+                    1番の馬名付近〜最終番まで
+                  </strong>
+                  を長押しドラッグ（PCはマウスドラッグ）で選択してコピー
+                </li>
+                <li>
+                  上の枠にそのまま貼り付け（枠番・性齢・オッズ等の余計な文字は消さずにOK）
+                </li>
+              </ol>
+              <p className="rounded-lg bg-amber-50/80 px-2.5 py-1.5 text-[10.5px] leading-relaxed text-amber-900 ring-1 ring-amber-200/80 dark:bg-amber-950/30 dark:text-amber-200 dark:ring-amber-500/30">
+                ※ ページ全体を「すべて選択」するとニュース欄の別の馬まで拾うため、出馬表の表だけ選ぶのがコツです。右上の「✨ サンプル」で動作を試せます。
               </p>
-              <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                枠番・馬番・性齢・斤量・調教師などが混ざったままでも、過去G1出走歴のある馬と騎手を自動で名寄せ抽出します。
-              </p>
+
+              {/* 実画面イメージ（2枚） */}
+              <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <figure className="overflow-hidden rounded-xl border border-slate-200 bg-slate-950 dark:border-slate-700">
+                  <img
+                    src={resolveAssetUrl('images/batch-guide/step01-copy.webp')}
+                    alt="出馬表を選択してコピーする画面例"
+                    loading="lazy"
+                    className="aspect-[4/4.2] w-full object-cover object-top"
+                  />
+                  <figcaption className="border-t border-slate-800 bg-slate-900/95 px-2 py-1 text-[9.5px] font-semibold text-slate-200">
+                    ① 出馬表を選択コピー
+                  </figcaption>
+                </figure>
+                <figure className="overflow-hidden rounded-xl border border-slate-200 bg-slate-950 dark:border-slate-700">
+                  <img
+                    src={resolveAssetUrl('images/batch-guide/step02-paste.webp')}
+                    alt="貼り付けて自動抽出した結果画面例"
+                    loading="lazy"
+                    className="aspect-[4/4.2] w-full object-cover object-top"
+                  />
+                  <figcaption className="border-t border-slate-800 bg-slate-900/95 px-2 py-1 text-[9.5px] font-semibold text-slate-200">
+                    ② 貼るだけで自動抽出
+                  </figcaption>
+                </figure>
+              </div>
             </div>
           ) : resultTab === 'horses' ? (
             horseSummaries.length === 0 ? (
