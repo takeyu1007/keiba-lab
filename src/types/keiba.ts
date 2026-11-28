@@ -45,6 +45,8 @@ export type YearFilter =
 export type FrameBand = 'inner' | 'middle' | 'outer';
 export type TrackFilter = 'good' | 'soft';
 export type PopularityBand = 'fav' | 'mid' | 'long';
+export type SurfaceFilter = 1 | 2;
+export type DistanceBand = 'sprint' | 'mile' | 'middle' | 'long';
 export type SortKey =
   | 'year_finish'
   | 'finish_asc'
@@ -57,6 +59,11 @@ export type SortKey =
 
 export interface FilterState {
   query: string;
+  raceNameId: number | null;
+  grade: number | null;
+  place: number | null;
+  surface: SurfaceFilter | null;
+  distanceBand: DistanceBand | null;
   year: YearFilter;
   frameBand: FrameBand | null;
   runningStyle: RunningStyle | null;
@@ -123,6 +130,8 @@ export interface RaceStatSummary {
   recordCount: number;
   minYear: number;
   maxYear: number;
+  typicalMonth: number;
+  places: string[];
 }
 
 export interface DataManifest {
@@ -157,6 +166,8 @@ export interface DbMetadata {
   raceNames: string[];
   gradeSummaries: GradeRaceCount[];
   raceStats: RaceStatSummary[];
+  availableGrades: number[];
+  availablePlaces: number[];
   minYear: number;
   maxYear: number;
   minDate: string;

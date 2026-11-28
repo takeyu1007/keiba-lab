@@ -9,20 +9,37 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  DistanceBand,
   FilterState,
   FrameBand,
   PopularityBand,
   RunningStyle,
+  SurfaceFilter,
   TrackFilter,
 } from '../types/keiba';
+import { GRADE_LABELS, PLACE_LABELS } from '../lib/codes';
 
 interface FilterPanelProps {
   filters: FilterState;
   availableYears: number[];
+  availableGrades: number[];
+  availablePlaces: number[];
   activeFilterCount: number;
   onChange: (next: FilterState) => void;
   onReset: () => void;
 }
+
+const SURFACE_OPTIONS: { value: SurfaceFilter; label: string }[] = [
+  { value: 1, label: '芝' },
+  { value: 2, label: 'ダート' },
+];
+
+const DISTANCE_OPTIONS: { value: DistanceBand; label: string }[] = [
+  { value: 'sprint', label: '短距離 〜1400' },
+  { value: 'mile', label: 'マイル 1401〜1800' },
+  { value: 'middle', label: '中距離 1801〜2200' },
+  { value: 'long', label: '長距離 2201〜' },
+];
 
 const FRAME_OPTIONS: { value: FrameBand; label: string }[] = [
   { value: 'inner', label: '内枠 1〜3' },
@@ -46,6 +63,8 @@ const POP_OPTIONS: { value: PopularityBand; label: string }[] = [
 export function FilterPanel({
   filters,
   availableYears,
+  availableGrades,
+  availablePlaces,
   activeFilterCount,
   onChange,
   onReset,
@@ -356,7 +375,136 @@ export function FilterPanel({
             )}
           </div>
 
+          {/* コース・グレード軸（グレード / 競馬場 / コース種別 / 距離帯） */}
+          <div className="space-y-1.5 border-t border-slate-200/80 pt-2 dark:border-slate-800/80">
+            {/* グレード（DB内存在値から動的表示・1種のみ時はグレーアウト配慮） */}
+            {availableGrades.length > 0 && (
+              <ChipRow label="ｸﾞﾚｰﾄﾞ">
+                {availableGrades.length === 1 ? (
+                  <span
+                    aria-label={`現在は${GRADE_LABELS[availableGrades[0]] ?? availableGrades[0]}のみ収録`}
+                    className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100/80 px-2.5 py-0.5 text-[11px] font-medium text-slate-400 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-500"
+                  >
+                    <span>
+                      {GRADE_LABELS[availableGrades[0]] ?? availableGrades[0]}
+                      のみ収録（自動適用）
+                    </span>
+                  </span>
+                ) : (
+                  <>
+                    <FilterChip
+                      compact
+                      active={filters.grade === null}
+                      onClick={() => onChange({ ...filters, grade: null })}
+                    >
+                      すべて
+                    </FilterChip>
+                    {availableGrades.map((gradeCode) => (
+                      <FilterChip
+                        key={gradeCode}
+                        compact
+                        active={filters.grade === gradeCode}
+                        onClick={() =>
+                          onChange({
+                            ...filters,
+                            grade:
+                              filters.grade === gradeCode ? null : gradeCode,
+                          })
+                        }
+                      >
+                        {GRADE_LABELS[gradeCode] ?? String(gradeCode)}
+                      </FilterChip>
+                    ))}
+                  </>
+                )}
+              </ChipRow>
+            )}
+
+            {/* 競馬場（DB内存在値から動的生成） */}
+            {availablePlaces.length > 0 && (
+              <ChipRow label="競馬場">
+                <FilterChip
+                  compact
+                  active={filters.place === null}
+                  onClick={() => onChange({ ...filters, place: null })}
+                >
+                  すべて
+                </FilterChip>
+                {availablePlaces.map((placeCode) => (
+                  <FilterChip
+                    key={placeCode}
+                    compact
+                    active={filters.place === placeCode}
+                    onClick={() =>
+                      onChange({
+                        ...filters,
+                        place: filters.place === placeCode ? null : placeCode,
+                      })
+                    }
+                  >
+                    {PLACE_LABELS[placeCode] ?? String(placeCode)}
+                  </FilterChip>
+                ))}
+              </ChipRow>
+            )}
+
+            {/* コース種別（芝 / ダート） */}
+            <ChipRow label="コース">
+              <FilterChip
+                compact
+                active={filters.surface === null}
+                onClick={() => onChange({ ...filters, surface: null })}
+              >
+                すべて
+              </FilterChip>
+              {SURFACE_OPTIONS.map((opt) => (
+                <FilterChip
+                  key={opt.value}
+                  compact
+                  active={filters.surface === opt.value}
+                  onClick={() =>
+                    onChange({
+                      ...filters,
+                      surface:
+                        filters.surface === opt.value ? null : opt.value,
+                    })
+                  }
+                >
+                  {opt.label}
+                </FilterChip>
+              ))}
+            </ChipRow>
+
+            {/* 距離帯 */}
+            <ChipRow label="距離帯">
+              <FilterChip
+                compact
+                active={filters.distanceBand === null}
+                onClick={() => onChange({ ...filters, distanceBand: null })}
+              >
+                すべて
+              </FilterChip>
+              {DISTANCE_OPTIONS.map((opt) => (
+                <FilterChip
+                  key={opt.value}
+                  compact
+                  active={filters.distanceBand === opt.value}
+                  onClick={() =>
+                    onChange({
+                      ...filters,
+                      distanceBand:
+                        filters.distanceBand === opt.value ? null : opt.value,
+                    })
+                  }
+                >
+                  {opt.label}
+                </FilterChip>
+              ))}
+            </ChipRow>
+          </div>
+
           {/* 枠順帯 */}
+          <div className="space-y-2 border-t border-slate-200/80 pt-2 dark:border-slate-800/80">
           <ChipRow label="枠順帯">
             {FRAME_OPTIONS.map((opt) => (
               <FilterChip
@@ -430,6 +578,7 @@ export function FilterPanel({
               </FilterChip>
             ))}
           </ChipRow>
+          </div>
         </div>
       )}
     </section>

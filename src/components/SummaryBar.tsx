@@ -1,4 +1,4 @@
-import { MessageSquarePlus, RotateCcw } from 'lucide-react';
+import { ChevronDown, MessageSquarePlus, RotateCcw, X } from 'lucide-react';
 import type { AggregateStats } from '../types/keiba';
 import type { FeedbackCategory } from '../lib/feedback';
 import { formatPercent } from '../lib/format';
@@ -7,7 +7,10 @@ interface SummaryBarProps {
   stats: AggregateStats;
   totalInDb: number;
   scopeLabel: string;
+  isRaceFiltered: boolean;
   activeFilterCount: number;
+  onOpenRacePicker: () => void;
+  onClearRaceFilter: () => void;
   onResetFilters: () => void;
   onOpenFeedback: (category?: FeedbackCategory) => void;
 }
@@ -16,7 +19,10 @@ export function SummaryBar({
   stats,
   totalInDb,
   scopeLabel,
+  isRaceFiltered,
   activeFilterCount,
+  onOpenRacePicker,
+  onClearRaceFilter,
   onResetFilters,
   onOpenFeedback,
 }: SummaryBarProps) {
@@ -32,17 +38,43 @@ export function SummaryBar({
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md safe-top dark:border-slate-800/90 dark:bg-slate-950/92">
       <div className="px-3 pt-2.5 pb-2">
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
+        <div className="mb-2 flex items-center justify-between gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
             <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-emerald-50 text-xs font-black text-emerald-700 ring-1 ring-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-400 dark:ring-emerald-500/30">
               KL
             </span>
-            <h1 className="shrink-0 text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            <h1 className="hidden shrink-0 text-sm font-bold tracking-tight text-slate-900 min-[360px]:block dark:text-slate-100">
               Keiba Lab
             </h1>
-            <span className="truncate rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200 dark:bg-slate-800/90 dark:text-slate-300 dark:ring-0">
-              {scopeLabel}
-            </span>
+
+            {/* レース切替ピッカー起動ボタン */}
+            <div className="flex min-w-0 items-center gap-0.5">
+              <button
+                type="button"
+                onClick={onOpenRacePicker}
+                aria-label={`対象レースを切り替え（現在: ${scopeLabel}）`}
+                className={`inline-flex max-w-[175px] items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition active:scale-95 ${
+                  isRaceFiltered
+                    ? 'border-emerald-400 bg-emerald-50 text-emerald-800 dark:border-emerald-400/70 dark:bg-emerald-500/20 dark:text-emerald-200'
+                    : 'border-slate-200 bg-slate-100 text-slate-700 hover:border-emerald-300 hover:bg-emerald-50/70 dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-200 dark:hover:border-emerald-500/50'
+                }`}
+              >
+                <span className="truncate">{scopeLabel}</span>
+                <ChevronDown className="h-3 w-3 shrink-0 opacity-75" />
+              </button>
+
+              {isRaceFiltered && (
+                <button
+                  type="button"
+                  onClick={onClearRaceFilter}
+                  aria-label="全レース横断に戻す"
+                  title="全レース横断に戻す"
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">

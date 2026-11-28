@@ -39,6 +39,11 @@ export const PAGE_SIZE = 50;
 
 export const DEFAULT_FILTER_STATE: FilterState = {
   query: '',
+  raceNameId: null,
+  grade: null,
+  place: null,
+  surface: null,
+  distanceBand: null,
   year: { type: 'all' },
   frameBand: null,
   runningStyle: null,
@@ -292,6 +297,8 @@ export class KeibaDatabaseEngine {
         raceNames: [],
         gradeSummaries: [],
         raceStats: [],
+        availableGrades: [],
+        availablePlaces: [],
         chunks,
         cacheStats,
       };
@@ -307,6 +314,7 @@ export class KeibaDatabaseEngine {
           mrs.race_name_id,
           mr.race_name,
           mrs.grade,
+          GROUP_CONCAT(DISTINCT mrs.place) AS place_codes,
           SUM(mrs.race_count) AS edition_count,
           SUM(mrs.record_count) AS record_count,
           MIN(mrs.min_year) AS min_year,
@@ -325,6 +333,7 @@ export class KeibaDatabaseEngine {
         number,
         { raceNameIds: Set<number>; editionCount: number; recordCount: number }
       >();
+      const placeSet = new Set<number>();
       let totalRecords = 0;
       let editionCount = 0;
       let minYear = Number.POSITIVE_INFINITY;
@@ -346,6 +355,18 @@ export class KeibaDatabaseEngine {
           const rMaxYear = Number(obj.max_year ?? 0);
           const rMinDate = Number(obj.min_date ?? 0);
           const rMaxDate = Number(obj.max_date ?? 0);
+          const typicalMonth =
+            rMaxDate > 0 ? Math.floor((rMaxDate % 10000) / 100) : 0;
+
+          const rawPlaceCodes = String(obj.place_codes ?? '')
+            .split(',')
+            .map((s) => Number(s.trim()))
+            .filter((n) => Number.isFinite(n) && n > 0)
+            .sort((a, b) => a - b);
+          for (const pc of rawPlaceCodes) placeSet.add(pc);
+          const places = rawPlaceCodes.map(
+            (pc) => PLACE_LABELS[pc] ?? String(pc),
+          );
 
           raceStats.push({
             raceNameId,
@@ -356,6 +377,8 @@ export class KeibaDatabaseEngine {
             recordCount: records,
             minYear: rMinYear,
             maxYear: rMaxYear,
+            typicalMonth,
+            places,
           });
 
           totalRecords += records;
@@ -410,6 +433,9 @@ export class KeibaDatabaseEngine {
         years = (yearsRes[0]?.values ?? []).map((v) => Number(v[0]));
       }
 
+      const availableGrades = gradeSummaries.map((g) => g.gradeCode);
+      const availablePlaces = Array.from(placeSet).sort((a, b) => a - b);
+
       return {
         version: this.manifest.version,
         generatedAt: this.manifest.generatedAt,
@@ -427,6 +453,8 @@ export class KeibaDatabaseEngine {
         raceNames,
         gradeSummaries,
         raceStats,
+        availableGrades,
+        availablePlaces,
         chunks,
         cacheStats,
       };
@@ -475,6 +503,8 @@ export class KeibaDatabaseEngine {
       raceNames,
       gradeSummaries: [],
       raceStats: [],
+      availableGrades: [],
+      availablePlaces: [],
       chunks,
       cacheStats,
     };
@@ -764,6 +794,36 @@ function buildWhereClause(
 ): { whereSql: string; params: SqlValue[] } {
   const conditions: string[] = [];
   const params: SqlValue[] = [];
+
+  if (filters.raceNameId !== null) {
+    conditions.push('r.race_name_id = ?');
+    params.push(filters.raceNameId);
+  }
+
+  if (filters.grade !== null) {
+    conditions.push('r.grade = ?');
+    params.push(filters.grade);
+  }
+
+  if (filters.place !== null) {
+    conditions.push('r.place = ?');
+    params.push(filters.place);
+  }
+
+  if (filters.surface !== null) {
+    conditions.push('r.surface = ?');
+    params.push(filters.surface);
+  }
+
+  if (filters.distanceBand === 'sprint') {
+    conditions.push('r.distance <= 1400');
+  } else if (filters.distanceBand === 'mile') {
+    conditions.push('r.distance BETWEEN 1401 AND 1800');
+  } else if (filters.distanceBand === 'middle') {
+    conditions.push('r.distance BETWEEN 1801 AND 2200');
+  } else if (filters.distanceBand === 'long') {
+    conditions.push('r.distance >= 2201');
+  }
 
   const trimmed = filters.query.trim();
   if (trimmed.length > 0) {

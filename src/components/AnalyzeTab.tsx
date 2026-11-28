@@ -17,7 +17,10 @@ interface AnalyzeTabProps {
   stats: AggregateStats;
   totalInDb: number;
   scopeLabel: string;
+  isRaceFiltered: boolean;
   availableYears: number[];
+  availableGrades: number[];
+  availablePlaces: number[];
   filters: FilterState;
   activeFilterCount: number;
   compareIds: number[];
@@ -25,6 +28,8 @@ interface AnalyzeTabProps {
   onLoadMore: () => void;
   onChangeFilters: (next: FilterState) => void;
   onResetFilters: () => void;
+  onOpenRacePicker: () => void;
+  onClearRaceFilter: () => void;
   onToggleCompare: (id: number) => void;
   onQuickSearch: (keyword: string) => void;
   onOpenFeedback: (category?: FeedbackCategory) => void;
@@ -46,7 +51,10 @@ export function AnalyzeTab({
   stats,
   totalInDb,
   scopeLabel,
+  isRaceFiltered,
   availableYears,
+  availableGrades,
+  availablePlaces,
   filters,
   activeFilterCount,
   compareIds,
@@ -54,6 +62,8 @@ export function AnalyzeTab({
   onLoadMore,
   onChangeFilters,
   onResetFilters,
+  onOpenRacePicker,
+  onClearRaceFilter,
   onToggleCompare,
   onQuickSearch,
   onOpenFeedback,
@@ -68,7 +78,10 @@ export function AnalyzeTab({
         stats={stats}
         totalInDb={totalInDb}
         scopeLabel={scopeLabel}
+        isRaceFiltered={isRaceFiltered}
         activeFilterCount={activeFilterCount}
+        onOpenRacePicker={onOpenRacePicker}
+        onClearRaceFilter={onClearRaceFilter}
         onResetFilters={onResetFilters}
         onOpenFeedback={onOpenFeedback}
       />
@@ -76,6 +89,8 @@ export function AnalyzeTab({
       <FilterPanel
         filters={filters}
         availableYears={availableYears}
+        availableGrades={availableGrades}
+        availablePlaces={availablePlaces}
         activeFilterCount={activeFilterCount}
         onChange={onChangeFilters}
         onReset={onResetFilters}

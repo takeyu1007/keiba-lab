@@ -42,6 +42,7 @@ import { LinksTab } from './components/LinksTab';
 import { SettingsTab } from './components/SettingsTab';
 import { BottomNav } from './components/BottomNav';
 import { FeedbackModal } from './components/FeedbackModal';
+import { RacePickerModal } from './components/RacePickerModal';
 import type { FeedbackCategory } from './lib/feedback';
 
 const EMPTY_STATS: AggregateStats = {
@@ -96,6 +97,7 @@ export function App() {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackCategory, setFeedbackCategory] =
     useState<FeedbackCategory>('追加してほしいレース');
+  const [racePickerOpen, setRacePickerOpen] = useState(false);
 
   // カラーテーマ適用 + OS設定追従（system選択時）
   useEffect(() => {
@@ -174,6 +176,10 @@ export function App() {
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (filters.query.trim().length > 0) count += 1;
+    if (filters.grade !== null) count += 1;
+    if (filters.place !== null) count += 1;
+    if (filters.surface !== null) count += 1;
+    if (filters.distanceBand !== null) count += 1;
     if (filters.year.type !== 'all') count += 1;
     if (filters.frameBand !== null) count += 1;
     if (filters.runningStyle !== null) count += 1;
@@ -181,6 +187,28 @@ export function App() {
     if (filters.popularityBand !== null) count += 1;
     return count;
   }, [filters]);
+
+  // URLハッシュ (#race=...) から初期・変更時の対象レースを復元
+  useEffect(() => {
+    if (!metadata || metadata.raceStats.length === 0) return;
+    const syncFromHash = () => {
+      const rawHash = window.location.hash.replace(/^#/, '');
+      const params = new URLSearchParams(rawHash);
+      const raceParam = params.get('race');
+      if (!raceParam) return;
+      const matched = metadata.raceStats.find((r) => r.raceName === raceParam);
+      if (matched) {
+        setFilters((prev) =>
+          prev.raceNameId === matched.raceNameId
+            ? prev
+            : { ...prev, raceNameId: matched.raceNameId },
+        );
+      }
+    };
+    syncFromHash();
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, [metadata]);
 
   // 検索テキスト入力のデバウンス（180ms）。空文字リセット時は即時反映
   useEffect(() => {
@@ -306,8 +334,47 @@ export function App() {
   }, [showToast]);
 
   const handleResetFilters = useCallback(() => {
-    setFilters((prev) => ({ ...DEFAULT_FILTER_STATE, sortBy: prev.sortBy }));
+    setFilters((prev) => ({
+      ...DEFAULT_FILTER_STATE,
+      raceNameId: prev.raceNameId,
+      sortBy: prev.sortBy,
+    }));
   }, []);
+
+  const handleSelectRace = useCallback(
+    (raceNameId: number | null) => {
+      setFilters((prev) => ({ ...prev, raceNameId }));
+      const selected =
+        raceNameId !== null
+          ? metadata?.raceStats.find((r) => r.raceNameId === raceNameId)
+          : null;
+      try {
+        if (selected) {
+          const nextHash = `#race=${encodeURIComponent(selected.raceName)}`;
+          if (window.location.hash !== nextHash) {
+            window.history.replaceState(
+              null,
+              '',
+              `${window.location.pathname}${window.location.search}${nextHash}`,
+            );
+          }
+          showToast(`対象レースを「${selected.raceName}」に切り替えました`);
+        } else {
+          if (window.location.hash) {
+            window.history.replaceState(
+              null,
+              '',
+              `${window.location.pathname}${window.location.search}`,
+            );
+          }
+          showToast('全レース横断表示に切り替えました');
+        }
+      } catch {
+        // ignore history errors
+      }
+    },
+    [metadata, showToast],
+  );
 
   const handleQuickSearch = useCallback(
     (keyword: string) => {
@@ -424,6 +491,24 @@ export function App() {
     [],
   );
 
+  const selectedRaceStat = useMemo(
+    () =>
+      filters.raceNameId !== null
+        ? (metadata?.raceStats.find(
+            (r) => r.raceNameId === filters.raceNameId,
+          ) ?? null)
+        : null,
+    [filters.raceNameId, metadata],
+  );
+
+  const scopeLabel = selectedRaceStat
+    ? selectedRaceStat.raceName
+    : metadata && metadata.raceNames.length === 1
+      ? metadata.raceNames[0]
+      : metadata && metadata.raceNames.length > 1
+        ? `全${metadata.raceNames.length}レース`
+        : 'チャンク未選択';
+
   return (
     <div className="min-h-dvh bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {/* スマホ幅（〜440px）中央寄せシェル */}
@@ -468,14 +553,11 @@ export function App() {
                   results={rows}
                   stats={stats}
                   totalInDb={metadata.totalRecords}
-                  scopeLabel={
-                    metadata.raceNames.length === 1
-                      ? metadata.raceNames[0]
-                      : metadata.raceNames.length > 1
-                        ? `${metadata.raceNames.length}レース`
-                        : 'データ未選択'
-                  }
+                  scopeLabel={scopeLabel}
+                  isRaceFiltered={selectedRaceStat !== null}
                   availableYears={metadata.years}
+                  availableGrades={metadata.availableGrades}
+                  availablePlaces={metadata.availablePlaces}
                   filters={filters}
                   activeFilterCount={activeFilterCount}
                   compareIds={compareIds}
@@ -483,6 +565,8 @@ export function App() {
                   onLoadMore={handleLoadMore}
                   onChangeFilters={setFilters}
                   onResetFilters={handleResetFilters}
+                  onOpenRacePicker={() => setRacePickerOpen(true)}
+                  onClearRaceFilter={() => handleSelectRace(null)}
                   onToggleCompare={handleToggleCompare}
                   onQuickSearch={handleQuickSearch}
                   onOpenFeedback={handleOpenFeedback}
@@ -598,6 +682,16 @@ export function App() {
               onSubmitted={() =>
                 showToast('フィードバックを送信しました！ありがとうございます')
               }
+            />
+
+            <RacePickerModal
+              open={racePickerOpen}
+              raceStats={metadata.raceStats}
+              totalRecords={metadata.totalRecords}
+              totalEditions={metadata.editionCount}
+              selectedRaceNameId={filters.raceNameId}
+              onSelect={handleSelectRace}
+              onClose={() => setRacePickerOpen(false)}
             />
           </>
         )}
