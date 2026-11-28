@@ -158,7 +158,12 @@ export function CompareTab({
                   <tbody className="divide-y divide-slate-800/80">
                     <CompareRow label="着順">
                       {items.map((item) => {
-                        const badge = getFinishBadgeStyle(item.finish_order);
+                        const isScratched =
+                          item.finish_order >= 99 && item.popularity === null;
+                        const badge = getFinishBadgeStyle(
+                          item.finish_order,
+                          isScratched,
+                        );
                         const isBest =
                           bestFinish !== null && item.finish_order === bestFinish;
                         return (
@@ -189,7 +194,10 @@ export function CompareTab({
                               isBest ? 'text-emerald-300' : 'text-slate-100'
                             }`}
                           >
-                            {item.finish_time_str ?? '中止'}
+                            {item.finish_time_str ??
+                              (item.finish_order >= 99 && item.popularity === null
+                                ? '取消'
+                                : '中止')}
                           </td>
                         );
                       })}

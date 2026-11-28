@@ -22,7 +22,8 @@ export function RaceResultCard({
   onTogglePin,
 }: RaceResultCardProps) {
   const frameStyle = getFrameColorStyle(result.frame_no);
-  const finishBadge = getFinishBadgeStyle(result.finish_order);
+  const isScratched = result.finish_order >= 99 && result.popularity === null;
+  const finishBadge = getFinishBadgeStyle(result.finish_order, isScratched);
   const trackClass = getTrackConditionClass(result.track_condition);
 
   const isTop3F = result.last_3f_rank !== null && result.last_3f_rank <= 3;
@@ -103,7 +104,7 @@ export function RaceResultCard({
         <div>
           <div className="text-[10px] text-slate-500">タイム</div>
           <div className="mt-0.5 text-xs font-semibold text-slate-100 tabular-nums">
-            {result.finish_time_str ?? '中止'}
+            {result.finish_time_str ?? (isScratched ? '取消' : '中止')}
           </div>
         </div>
 

@@ -30,7 +30,10 @@ export function getFrameColorStyle(frameNo: number): FrameColorStyle {
   }
 }
 
-export function getFinishBadgeStyle(finishOrder: number): {
+export function getFinishBadgeStyle(
+  finishOrder: number,
+  isScratched = false,
+): {
   label: string;
   className: string;
 } {
@@ -57,7 +60,7 @@ export function getFinishBadgeStyle(finishOrder: number): {
   }
   if (finishOrder >= 99) {
     return {
-      label: '中止',
+      label: isScratched ? '取消' : '中止',
       className: 'bg-rose-950/80 text-rose-300 border border-rose-700/60 font-semibold',
     };
   }
