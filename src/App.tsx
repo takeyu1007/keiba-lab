@@ -38,8 +38,11 @@ import {
 } from './lib/gemini';
 import { AnalyzeTab } from './components/AnalyzeTab';
 import { CompareTab } from './components/CompareTab';
+import { LinksTab } from './components/LinksTab';
 import { SettingsTab } from './components/SettingsTab';
 import { BottomNav } from './components/BottomNav';
+import { FeedbackModal } from './components/FeedbackModal';
+import type { FeedbackCategory } from './lib/feedback';
 
 const EMPTY_STATS: AggregateStats = {
   total: 0,
@@ -80,6 +83,7 @@ export function App() {
   const [aiResult, setAiResult] = useState<FactAnalysisResult | null>(null);
   const [aiAnalyzedIds, setAiAnalyzedIds] = useState<number[]>([]);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [openGeminiOnSettings, setOpenGeminiOnSettings] = useState(false);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('analyze');
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTER_STATE);
@@ -87,6 +91,9 @@ export function App() {
   const [stats, setStats] = useState<AggregateStats>(EMPTY_STATS);
   const [compareIds, setCompareIds] = useState<number[]>(() => loadCompareIds());
   const [toast, setToast] = useState<string | null>(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackCategory, setFeedbackCategory] =
+    useState<FeedbackCategory>('追加してほしいレース');
 
   // カラーテーマ適用 + OS設定追従（system選択時）
   useEffect(() => {
@@ -354,6 +361,7 @@ export function App() {
   );
 
   const handleGoGeminiSettings = useCallback(() => {
+    setOpenGeminiOnSettings(true);
     setActiveTab('settings');
     window.requestAnimationFrame(() => {
       document
@@ -361,6 +369,19 @@ export function App() {
         ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   }, []);
+
+  const handleSelectTab = useCallback((tab: ActiveTab) => {
+    setOpenGeminiOnSettings(false);
+    setActiveTab(tab);
+  }, []);
+
+  const handleOpenFeedback = useCallback(
+    (category: FeedbackCategory = '追加してほしいレース') => {
+      setFeedbackCategory(category);
+      setFeedbackOpen(true);
+    },
+    [],
+  );
 
   return (
     <div className="min-h-dvh bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
@@ -406,6 +427,13 @@ export function App() {
                   results={rows}
                   stats={stats}
                   totalInDb={metadata.totalRecords}
+                  scopeLabel={
+                    metadata.raceNames.length === 1
+                      ? metadata.raceNames[0]
+                      : metadata.raceNames.length > 1
+                        ? `${metadata.raceNames.length}レース`
+                        : 'データ未選択'
+                  }
                   availableYears={metadata.years}
                   filters={filters}
                   activeFilterCount={activeFilterCount}
@@ -416,6 +444,7 @@ export function App() {
                   onResetFilters={handleResetFilters}
                   onToggleCompare={handleToggleCompare}
                   onQuickSearch={handleQuickSearch}
+                  onOpenFeedback={handleOpenFeedback}
                 />
               )}
 
@@ -437,12 +466,17 @@ export function App() {
                 />
               )}
 
+              {activeTab === 'links' && (
+                <LinksTab onOpenFeedback={handleOpenFeedback} />
+              )}
+
               {activeTab === 'settings' && (
                 <SettingsTab
                   metadata={metadata}
                   themePreference={themePreference}
                   resolvedTheme={resolvedTheme}
                   geminiConfig={geminiConfig}
+                  defaultOpenGemini={openGeminiOnSettings}
                   reloading={reloading}
                   togglingChunkId={togglingChunkId}
                   onChangeTheme={handleChangeTheme}
@@ -456,6 +490,7 @@ export function App() {
                   onToggleChunk={(id, enabled) =>
                     void handleToggleChunk(id, enabled)
                   }
+                  onOpenFeedback={handleOpenFeedback}
                 />
               )}
             </main>
@@ -463,7 +498,25 @@ export function App() {
             <BottomNav
               activeTab={activeTab}
               compareCount={compareItems.length}
-              onSelect={setActiveTab}
+              onSelect={handleSelectTab}
+            />
+
+            <FeedbackModal
+              open={feedbackOpen}
+              initialCategory={feedbackCategory}
+              dbVersion={metadata.version}
+              theme={resolvedTheme}
+              appState={{
+                tab: activeTab,
+                activeFilterCount,
+                hasSearchQuery: filters.query.trim().length > 0,
+                compareCount: compareItems.length,
+                hasGeminiApiKey: geminiConfig.apiKey.trim().length > 0,
+              }}
+              onClose={() => setFeedbackOpen(false)}
+              onSubmitted={() =>
+                showToast('フィードバックを送信しました！ありがとうございます')
+              }
             />
           </>
         )}

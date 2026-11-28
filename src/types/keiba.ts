@@ -130,4 +130,4 @@ export interface DbMetadata {
   cacheStats: CacheStats;
 }
 
-export type ActiveTab = 'analyze' | 'compare' | 'settings';
+export type ActiveTab = 'analyze' | 'compare' | 'links' | 'settings';

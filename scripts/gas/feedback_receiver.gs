@@ -1,0 +1,286 @@
+/**
+ * ============================================================================
+ * Keiba Lab - アプリ内フィードバック受信 Google Apps Script (GAS)
+ * ============================================================================
+ *
+ * 【設置手順（所要時間：約3分）】
+ * 1. Google ドライブで新規スプレッドシートを作成（例：ファイル名「Keiba Lab フィードバック」）
+ * 2. メニューの「拡張機能」→「Apps Script」を開く
+ * 3. デフォルトのコードをすべて削除し、このファイルの内容を丸ごと貼り付けて保存（Ctrl+S）
+ *    ※必要に応じて下の NOTIFY_EMAIL や ENABLE_EMAIL_NOTIFY を調整してください
+ * 4. 右上の「デプロイ」→「新しいデプロイ」をクリック
+ * 5. 種類の選択（歯車アイコン）から「ウェブアプリ」を選び、以下を設定：
+ *    - 説明：Keiba Lab Feedback Receiver v1
+ *    - 次のユーザーとして実行：「自分」
+ *    - アクセスできるユーザー：「全員」
+ * 6.「デプロイ」をクリック → 初回のみ権限承認画面が出るため、
+ *    「アクセスを承認」→ 自分のGoogleアカウント選択 →「詳細」→「（安全ではないページ）に移動」→「許可」
+ * 7. 表示された「ウェブアプリのURL（https://script.google.com/macros/s/.../exec）」をコピー
+ * 8. GitHub リポジトリの Settings → Secrets and variables → Actions → Variables タブで
+ *    新規変数 `VITE_FEEDBACK_ENDPOINT` を作成し、コピーしたURLを登録して再デプロイ
+ *    （ローカル開発時は `.env.local` に `VITE_FEEDBACK_ENDPOINT=...` を記載）
+ *
+ * 【スクリプトを更新したときの手順】
+ * ※コードを保存しただけでは公開中のウェブアプリに反映されません！
+ * 1. 右上の「デプロイ」→「デプロイを管理」をクリック
+ * 2. 対象デプロイ右上の鉛筆アイコン（編集）をクリック
+ * 3. バージョンを「新バージョン」に変更して「デプロイ」をクリック（URLは変わりません）
+ * ============================================================================
+ */
+
+// ====== 設定定数 ======
+const SHEET_NAME = 'フィードバック';
+const ENABLE_EMAIL_NOTIFY = true;
+// 空文字 '' の場合はスクリプト実行者（自分）のメールアドレスへ自動送信
+const NOTIFY_EMAIL = '';
+
+// スパム・不正対策の制限値
+const MAX_MESSAGE_LENGTH = 2000;
+const MAX_NAME_LENGTH = 30;
+const CLIENT_COOLDOWN_SECONDS = 25;
+const GLOBAL_MAX_PER_MINUTE = 30;
+
+const ALLOWED_CATEGORIES = [
+  '追加してほしいレース',
+  '機能のご要望',
+  '使いにくい・不具合',
+  'その他・感想',
+];
+
+const HEADER_ROW = [
+  '受信日時',
+  '種類',
+  '内容',
+  'お名前',
+  'DBバージョン',
+  'テーマ',
+  '画面幅',
+  'アプリ状態',
+  '端末情報',
+  'ステータス',
+];
+
+/**
+ * 疎通確認用（ブラウザでURLを開いたときに稼働中か確認できます）
+ */
+function doGet() {
+  return jsonResponse({
+    ok: true,
+    service: 'Keiba Lab Feedback Receiver',
+  });
+}
+
+/**
+ * Keiba Lab からのフィードバック受信（Content-Type: text/plain の JSON 文字列を受け取る）
+ */
+function doPost(e) {
+  try {
+    if (!e || !e.postData || !e.postData.contents) {
+      return jsonResponse({ ok: false, error: 'リクエスト本文が空です' });
+    }
+
+    let payload;
+    try {
+      payload = JSON.parse(e.postData.contents);
+    } catch (_err) {
+      return jsonResponse({ ok: false, error: 'JSONの解析に失敗しました' });
+    }
+
+    if (!payload || typeof payload !== 'object') {
+      return jsonResponse({ ok: false, error: '不正なデータ形式です' });
+    }
+
+    // 1. ハニーポット検査（ボットが隠しフィールドを埋めた場合は記録せず成功を返す）
+    if (typeof payload.website === 'string' && payload.website.trim() !== '') {
+      return jsonResponse({ ok: true });
+    }
+
+    // 2. 入力バリデーション
+    const rawMessage =
+      typeof payload.message === 'string' ? payload.message.trim() : '';
+    if (!rawMessage) {
+      return jsonResponse({ ok: false, error: '内容を入力してください' });
+    }
+    if (rawMessage.length > MAX_MESSAGE_LENGTH) {
+      return jsonResponse({
+        ok: false,
+        error: '内容は' + MAX_MESSAGE_LENGTH + '文字以内で入力してください',
+      });
+    }
+
+    const rawCategory =
+      typeof payload.category === 'string' ? payload.category.trim() : '';
+    const category =
+      ALLOWED_CATEGORIES.indexOf(rawCategory) >= 0
+        ? rawCategory
+        : 'その他・感想';
+
+    const rawName =
+      typeof payload.name === 'string' ? payload.name.trim() : '';
+    const name = rawName
+      ? rawName.slice(0, MAX_NAME_LENGTH)
+      : '匿名';
+
+    // 3. CacheService による簡易連投制限
+    const rateCheck = checkRateLimit(payload.clientId);
+    if (!rateCheck.allowed) {
+      return jsonResponse({ ok: false, error: rateCheck.reason });
+    }
+
+    // 4. メタデータ整形（スプレッドシートのセル数式インジェクション対策込み）
+    const receivedAt = Utilities.formatDate(
+      new Date(),
+      'Asia/Tokyo',
+      'yyyy/MM/dd HH:mm:ss',
+    );
+    const dbVersion = safeCellText(payload.dbVersion, 64);
+    const theme = safeCellText(payload.theme, 32);
+    const viewport = safeCellText(payload.viewport, 32);
+    const appState = safeCellText(
+      typeof payload.appState === 'string'
+        ? payload.appState
+        : JSON.stringify(payload.appState || {}),
+      400,
+    );
+    const userAgent = safeCellText(payload.userAgent, 160);
+
+    // 5. スプレッドシートへ自動追記
+    const sheet = getOrCreateFeedbackSheet();
+    sheet.appendRow([
+      receivedAt,
+      category,
+      preventFormulaInjection(rawMessage),
+      preventFormulaInjection(name),
+      dbVersion,
+      theme,
+      viewport,
+      appState,
+      userAgent,
+      '未対応',
+    ]);
+
+    // 6. Gmail 通知（通知エラーでも記録自体は成功扱いとする）
+    if (ENABLE_EMAIL_NOTIFY) {
+      sendNotificationEmail({
+        receivedAt: receivedAt,
+        category: category,
+        message: rawMessage,
+        name: name,
+        dbVersion: dbVersion,
+        theme: theme,
+        viewport: viewport,
+        appState: appState,
+        userAgent: userAgent,
+      });
+    }
+
+    return jsonResponse({ ok: true });
+  } catch (err) {
+    return jsonResponse({
+      ok: false,
+      error: 'サーバー処理中にエラーが発生しました: ' + String(err),
+    });
+  }
+}
+
+function getOrCreateFeedbackSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_NAME);
+  }
+
+  // 1行目が空の場合はヘッダー行を自動生成
+  const firstRow = sheet.getRange(1, 1, 1, HEADER_ROW.length).getValues()[0];
+  const isFirstRowEmpty = firstRow.every(function (v) {
+    return String(v || '').trim() === '';
+  });
+  if (isFirstRowEmpty) {
+    sheet.getRange(1, 1, 1, HEADER_ROW.length).setValues([HEADER_ROW]);
+    sheet.getRange(1, 1, 1, HEADER_ROW.length).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function checkRateLimit(rawClientId) {
+  const cache = CacheService.getScriptCache();
+
+  // 同一端末の短時間連投ガード
+  const clientId =
+    typeof rawClientId === 'string'
+      ? rawClientId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)
+      : '';
+  if (clientId) {
+    const clientKey = 'fb_cd_' + clientId;
+    if (cache.get(clientKey)) {
+      return {
+        allowed: false,
+        reason: '連続送信を制限しています。少し時間を置いてから再送信してください。',
+      };
+    }
+    cache.put(clientKey, '1', CLIENT_COOLDOWN_SECONDS);
+  }
+
+  // 全体の1分間バースト制限
+  const globalKey = 'fb_global_min';
+  const currentCount = Number(cache.get(globalKey) || '0');
+  if (currentCount >= GLOBAL_MAX_PER_MINUTE) {
+    return {
+      allowed: false,
+      reason: '現在アクセスが集中しています。1分ほど置いてから再送信してください。',
+    };
+  }
+  cache.put(globalKey, String(currentCount + 1), 60);
+
+  return { allowed: true };
+}
+
+function sendNotificationEmail(info) {
+  try {
+    const recipient = (NOTIFY_EMAIL || '').trim() || Session.getActiveUser().getEmail();
+    if (!recipient) return;
+
+    const subject = '[Keiba Lab 要望] ' + info.category + '（' + info.name + '）';
+    const body = [
+      'Keiba Lab から新しいフィードバックが届きました。',
+      '',
+      '■ 種類: ' + info.category,
+      '■ お名前: ' + info.name,
+      '■ 受信日時: ' + info.receivedAt,
+      '',
+      '■ 内容:',
+      info.message,
+      '',
+      '--- 環境情報 ---',
+      'DBバージョン: ' + info.dbVersion,
+      'テーマ: ' + info.theme,
+      '画面幅: ' + info.viewport,
+      'アプリ状態: ' + info.appState,
+      '端末情報: ' + info.userAgent,
+    ].join('\n');
+
+    MailApp.sendEmail(recipient, subject, body);
+  } catch (_err) {
+    // メール送信制限や権限エラーでもスプレッドシート記録を優先する
+  }
+}
+
+function preventFormulaInjection(text) {
+  const str = String(text || '');
+  if (/^[=+\-@\t\r]/.test(str)) {
+    return "'" + str;
+  }
+  return str;
+}
+
+function safeCellText(val, maxLen) {
+  const str = String(val === undefined || val === null ? '' : val).trim();
+  return preventFormulaInjection(str.slice(0, maxLen));
+}
+
+function jsonResponse(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(
+    ContentService.MimeType.JSON,
+  );
+}

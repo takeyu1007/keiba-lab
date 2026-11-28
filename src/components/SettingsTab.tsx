@@ -13,6 +13,7 @@ import {
   KeyRound,
   Layers,
   Loader2,
+  MessageSquarePlus,
   Moon,
   Palette,
   PlugZap,
@@ -30,6 +31,7 @@ import {
   testGeminiConnection,
   type GeminiConfig,
 } from '../lib/gemini';
+import type { FeedbackCategory } from '../lib/feedback';
 import { formatFileSize } from '../lib/format';
 import { ApiKeyGuideModal } from './ApiKeyGuideModal';
 
@@ -38,6 +40,7 @@ interface SettingsTabProps {
   themePreference: ThemePreference;
   resolvedTheme: ResolvedTheme;
   geminiConfig: GeminiConfig;
+  defaultOpenGemini?: boolean;
   reloading: boolean;
   togglingChunkId: string | null;
   onChangeTheme: (pref: ThemePreference) => void;
@@ -47,6 +50,7 @@ interface SettingsTabProps {
   onReloadDb: () => void;
   onClearCacheAndReload: () => void;
   onToggleChunk: (chunkId: string, enabled: boolean) => void;
+  onOpenFeedback: (category?: FeedbackCategory) => void;
 }
 
 const MANUAL_THEME_OPTIONS: {
@@ -56,33 +60,6 @@ const MANUAL_THEME_OPTIONS: {
 }[] = [
   { value: 'light', label: 'ライト', icon: Sun },
   { value: 'dark', label: 'ダーク', icon: Moon },
-];
-
-const EXTERNAL_LINKS = [
-  {
-    title: 'JRA 日本中央競馬会（公式）',
-    desc: '出馬表・オッズ・馬場情報・公式レース結果の確認',
-    url: 'https://www.jra.go.jp/',
-    badge: '公式',
-  },
-  {
-    title: 'netkeiba.com トップ',
-    desc: '最新ニュース・リアルタイムオッズ・予想データ補完',
-    url: 'https://www.netkeiba.com/',
-    badge: '総合',
-  },
-  {
-    title: 'netkeiba 競走馬データベース',
-    desc: '血統・全戦績・調教タイム・騎手データ検索',
-    url: 'https://db.netkeiba.com/',
-    badge: 'DB',
-  },
-  {
-    title: 'JRA レーシングカレンダー',
-    desc: '年間スケジュール・重賞レース一覧',
-    url: 'https://www.jra.go.jp/keiba/calendar/',
-    badge: '日程',
-  },
 ];
 
 type ConnectionTestState =
@@ -96,6 +73,7 @@ export function SettingsTab({
   themePreference,
   resolvedTheme,
   geminiConfig,
+  defaultOpenGemini = false,
   reloading,
   togglingChunkId,
   onChangeTheme,
@@ -105,8 +83,16 @@ export function SettingsTab({
   onReloadDb,
   onClearCacheAndReload,
   onToggleChunk,
+  onOpenFeedback,
 }: SettingsTabProps) {
   const hasSavedKey = geminiConfig.apiKey.trim().length > 0;
+
+  // 各設定セクションの折りたたみ状態（未設定のGemini API、または比較タブから直接遷移時のみ自動展開）
+  const [themeOpen, setThemeOpen] = useState(false);
+  const [geminiOpen, setGeminiOpen] = useState(
+    () => defaultOpenGemini || !hasSavedKey,
+  );
+  const [dbOpen, setDbOpen] = useState(false);
 
   // 保存済みキーは平文・初期値に出さず、新規入力／上書き入力専用とする
   const [apiKeyInput, setApiKeyInput] = useState('');
@@ -206,6 +192,10 @@ export function SettingsTab({
     }
   };
 
+  const themeSummary =
+    (resolvedTheme === 'dark' ? 'ダーク' : 'ライト') +
+    (themePreference === 'system' ? '（端末追従）' : '');
+
   return (
     <div className="flex flex-col pb-24">
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 px-3 py-3 backdrop-blur-md safe-top dark:border-slate-800/90 dark:bg-slate-950/92">
@@ -217,31 +207,49 @@ export function SettingsTab({
         </div>
       </header>
 
-      <div className="space-y-4 px-3 pt-3">
-        {/* カラーテーマ設定（ライト / ダーク2択 ＋ OS自動追従チェックボックス） */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/80 dark:shadow-none">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-400 dark:ring-emerald-500/30">
-                <Palette className="h-4 w-4" />
-              </span>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                表示テーマ
-              </h2>
-            </div>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-              {resolvedTheme === 'dark' ? 'ダーク表示中' : 'ライト表示中'}
+      <div className="space-y-3 px-3 pt-3">
+        {/* 常設（折りたたまない）：ご意見・要望を送る */}
+        <section className="rounded-2xl border border-emerald-300/80 bg-gradient-to-br from-emerald-50/90 via-white to-white p-4 shadow-2xs dark:border-emerald-500/35 dark:from-emerald-950/35 dark:via-slate-900/90 dark:to-slate-900/80 dark:shadow-none">
+          <div className="flex items-center gap-2">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-600 text-white shadow-2xs dark:bg-emerald-500 dark:text-slate-950">
+              <MessageSquarePlus className="h-4 w-4" />
             </span>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              ご意見・要望を送る
+            </h2>
           </div>
 
-          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+            追加してほしいレースや機能のご要望、使いにくい点などがあれば気軽にお送りください（ログイン不要・匿名OK）。
+          </p>
+
+          <button
+            type="button"
+            onClick={() => onOpenFeedback('追加してほしいレース')}
+            className="mt-3 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700 active:scale-[0.99] dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
+          >
+            <MessageSquarePlus className="h-4 w-4" />
+            <span>ご意見・要望フォームを開く</span>
+          </button>
+        </section>
+
+        {/* 折りたたみ ①：表示テーマ */}
+        <CollapsibleCard
+          icon={<Palette className="h-4 w-4" />}
+          iconBoxClass="bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-400 dark:ring-emerald-500/30"
+          title="表示テーマ"
+          summary={themeSummary}
+          open={themeOpen}
+          onToggle={() => setThemeOpen((prev) => !prev)}
+        >
+          <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
             屋外の競馬場など明るい場所ではライト、夜間はダークが見やすくおすすめです。
           </p>
 
           <div
             role="radiogroup"
             aria-label="カラーテーマ選択"
-            className={`mt-3 grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 transition-opacity dark:bg-slate-950/80 ${
+            className={`mt-2.5 grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 transition-opacity dark:bg-slate-950/80 ${
               themePreference === 'system' ? 'opacity-50' : 'opacity-100'
             }`}
           >
@@ -281,36 +289,22 @@ export function SettingsTab({
             />
             <span>端末のテーマ設定に合わせる</span>
           </label>
-        </section>
+        </CollapsibleCard>
 
-        {/* Gemini API 設定（Step 1-B） */}
-        <section
+        {/* 折りたたみ ②：Gemini API 設定 */}
+        <CollapsibleCard
           id="gemini-settings"
-          className="scroll-mt-16 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/80 dark:shadow-none"
+          icon={<KeyRound className="h-4 w-4" />}
+          iconBoxClass="bg-violet-50 text-violet-700 ring-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-500/30"
+          title="Gemini API 設定"
+          summary={hasSavedKey ? `設定済み・${geminiConfig.model}` : '未設定'}
+          summaryTone={hasSavedKey ? 'emerald' : 'amber'}
+          open={geminiOpen}
+          onToggle={() => setGeminiOpen((prev) => !prev)}
         >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-violet-50 text-violet-700 ring-1 ring-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-500/30">
-                <KeyRound className="h-4 w-4" />
-              </span>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Gemini API 設定
-              </h2>
-            </div>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                hasSavedKey
-                  ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30'
-                  : 'bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30'
-              }`}
-            >
-              {hasSavedKey ? '設定済み' : '未設定'}
-            </span>
-          </div>
-
           {/* APIキー設定領域: 保存済み時は自動折りたたみ＆平文表示なし */}
           {hasSavedKey ? (
-            <div className="mt-3 space-y-2.5">
+            <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 dark:border-emerald-500/35 dark:bg-emerald-500/10">
                 <div className="flex items-center gap-2 text-xs font-bold text-emerald-800 dark:text-emerald-200">
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
@@ -378,7 +372,7 @@ export function SettingsTab({
               )}
             </div>
           ) : (
-            <div className="mt-3 space-y-3">
+            <div className="space-y-3">
               <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
                 キーはこの端末のブラウザ内（
                 <code className="rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
@@ -427,7 +421,7 @@ export function SettingsTab({
             </div>
           )}
 
-          {/* 使用モデル選択（縦並びラジオカード UI・ネイティブ select 廃止） */}
+          {/* 使用モデル選択（縦並びラジオカード UI） */}
           <div className="mt-4 space-y-2 border-t border-slate-200 pt-3.5 dark:border-slate-800">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
@@ -614,245 +608,205 @@ export function SettingsTab({
               </div>
             )}
           </div>
-        </section>
+        </CollapsibleCard>
 
-        {/* DBステータス */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/80 dark:shadow-none">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-400 dark:ring-emerald-500/30">
-                <Database className="h-4 w-4" />
+        {/* 折りたたみ ③：データベース管理（SQLite状態 ＋ 分割チャンク ＋ IndexedDBキャッシュを1つに統合） */}
+        <CollapsibleCard
+          icon={<Database className="h-4 w-4" />}
+          iconBoxClass="bg-sky-50 text-sky-700 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-400 dark:ring-sky-500/30"
+          title="データベース管理"
+          summary={`${metadata.totalRecords.toLocaleString()}件・${allFromCache ? 'IDBキャッシュ' : '通信取得'}`}
+          open={dbOpen}
+          onToggle={() => setDbOpen((prev) => !prev)}
+        >
+          {/* サブブロック 1: SQLite ステータス */}
+          <div>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                SQLite 状態
               </span>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                SQLite データベース状態
-              </h2>
+              <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30">
+                v{metadata.version}
+              </span>
             </div>
-            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30">
-              v{metadata.version}
-            </span>
+
+            <dl className="divide-y divide-slate-200 text-xs dark:divide-slate-800/80">
+              <StatusRow
+                label="読み込み済みレコード"
+                value={`${metadata.totalRecords.toLocaleString()} 件`}
+                highlight
+              />
+              <StatusRow
+                label="収録レース"
+                value={
+                  metadata.raceNames.length > 0
+                    ? `${metadata.raceNames.join(' / ')}（${metadata.editionCount}開催）`
+                    : 'チャンク未選択'
+                }
+              />
+              <StatusRow
+                label="対象期間"
+                value={
+                  metadata.minYear > 0
+                    ? `${metadata.minYear}年 〜 ${metadata.maxYear}年 (${metadata.minDate} 〜 ${metadata.maxDate})`
+                    : '-'
+                }
+              />
+              <StatusRow
+                label="展開済みSQLite容量"
+                value={`${formatFileSize(metadata.totalLoadedBytes)}（マスタ ${formatFileSize(metadata.masterSizeBytes)}）`}
+              />
+              <StatusRow label="ビルド日時" value={generatedLabel} />
+            </dl>
+
+            <button
+              type="button"
+              onClick={onReloadDb}
+              disabled={reloading}
+              className="mt-2.5 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-800 transition hover:bg-slate-100 active:scale-[0.99] disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:border-slate-600 dark:hover:bg-slate-800"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${reloading ? 'animate-spin' : ''}`}
+              />
+              <span>{reloading ? '再確認中...' : 'manifest.json を再確認'}</span>
+            </button>
           </div>
 
-          <dl className="mt-3 divide-y divide-slate-200 text-xs dark:divide-slate-800/80">
-            <StatusRow
-              label="読み込み済みレコード"
-              value={`${metadata.totalRecords.toLocaleString()} 件`}
-              highlight
-            />
-            <StatusRow
-              label="収録レース"
-              value={
-                metadata.raceNames.length > 0
-                  ? `${metadata.raceNames.join(' / ')}（${metadata.editionCount}開催）`
-                  : 'チャンク未選択'
-              }
-            />
-            <StatusRow
-              label="対象期間"
-              value={
-                metadata.minYear > 0
-                  ? `${metadata.minYear}年 〜 ${metadata.maxYear}年 (${metadata.minDate} 〜 ${metadata.maxDate})`
-                  : '-'
-              }
-            />
-            <StatusRow
-              label="展開済みSQLite容量"
-              value={`${formatFileSize(metadata.totalLoadedBytes)}（マスタ ${formatFileSize(metadata.masterSizeBytes)}）`}
-            />
-            <StatusRow label="ビルド日時" value={generatedLabel} />
-          </dl>
-
-          <button
-            type="button"
-            onClick={onReloadDb}
-            disabled={reloading}
-            className="mt-3 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-800 transition hover:bg-slate-100 active:scale-[0.99] disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:border-slate-600 dark:hover:bg-slate-800"
-          >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${reloading ? 'animate-spin' : ''}`}
-            />
-            <span>{reloading ? '再確認中...' : 'manifest.json を再確認'}</span>
-          </button>
-        </section>
-
-        {/* 分割DBチャンク管理（ATTACH DATABASE） */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/80 dark:shadow-none">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-50 text-sky-700 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-400 dark:ring-sky-500/30">
-                <Layers className="h-4 w-4" />
+          {/* サブブロック 2: 分割DBチャンク管理 */}
+          <div className="mt-4 border-t border-slate-200 pt-3.5 dark:border-slate-800">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                <Layers className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                <span>データチャンク（分割DB）</span>
               </span>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                データチャンク（分割DB）
-              </h2>
+              <span className="text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
+                {loadedChunks.length} / {metadata.chunks.length} 読込中
+              </span>
             </div>
-            <span className="text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
-              {loadedChunks.length} / {metadata.chunks.length} 読込中
-            </span>
-          </div>
 
-          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-            チェックを入れたチャンクだけを動的に読み込んで{' '}
-            <code className="rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-              ATTACH DATABASE
-            </code>{' '}
-            で横断検索します。
-          </p>
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+              チェックを入れたチャンクだけを動的に読み込んで{' '}
+              <code className="rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                ATTACH DATABASE
+              </code>{' '}
+              で横断検索します。
+            </p>
 
-          <div className="mt-3 space-y-2">
-            {metadata.chunks.map((chunk) => {
-              const busy = togglingChunkId === chunk.info.id;
-              return (
-                <label
-                  key={chunk.info.id}
-                  className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2.5 transition ${
-                    chunk.loaded
-                      ? 'border-emerald-300 bg-emerald-50/70 dark:border-emerald-500/40 dark:bg-emerald-500/10'
-                      : 'border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950/60'
-                  }`}
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <input
-                      type="checkbox"
-                      checked={chunk.loaded}
-                      disabled={busy || reloading}
-                      onChange={(e) =>
-                        onToggleChunk(chunk.info.id, e.target.checked)
-                      }
-                      className="h-4 w-4 rounded border-slate-400 accent-emerald-600 dark:border-slate-600 dark:bg-slate-900 dark:accent-emerald-500"
-                    />
-                    <div className="min-w-0">
-                      <div className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
-                        {chunk.info.label}
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                        {chunk.info.records.toLocaleString()}件 ・{' '}
-                        {formatFileSize(chunk.info.sizeBytes)}
-                      </div>
-                    </div>
-                  </div>
-
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                      busy
-                        ? 'bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300'
-                        : !chunk.loaded
-                          ? 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
-                          : chunk.source === 'indexeddb'
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
-                            : 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300'
+            <div className="mt-2.5 space-y-2">
+              {metadata.chunks.map((chunk) => {
+                const busy = togglingChunkId === chunk.info.id;
+                return (
+                  <label
+                    key={chunk.info.id}
+                    className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border px-3 py-2.5 transition ${
+                      chunk.loaded
+                        ? 'border-emerald-300 bg-emerald-50/70 dark:border-emerald-500/40 dark:bg-emerald-500/10'
+                        : 'border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950/60'
                     }`}
                   >
-                    {busy
-                      ? '切替中'
-                      : !chunk.loaded
-                        ? '未読込'
-                        : chunk.source === 'indexeddb'
-                          ? 'IDBキャッシュ'
-                          : '通信取得'}
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        </section>
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <input
+                        type="checkbox"
+                        checked={chunk.loaded}
+                        disabled={busy || reloading}
+                        onChange={(e) =>
+                          onToggleChunk(chunk.info.id, e.target.checked)
+                        }
+                        className="h-4 w-4 rounded border-slate-400 accent-emerald-600 dark:border-slate-600 dark:bg-slate-900 dark:accent-emerald-500"
+                      />
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
+                          {chunk.info.label}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                          {chunk.info.records.toLocaleString()}件 ・{' '}
+                          {formatFileSize(chunk.info.sizeBytes)}
+                        </div>
+                      </div>
+                    </div>
 
-        {/* IndexedDB バイナリキャッシュ状態 */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/80 dark:shadow-none">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-50 text-amber-700 ring-1 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30">
-                <HardDrive className="h-4 w-4" />
-              </span>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                IndexedDB キャッシュ
-              </h2>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                        busy
+                          ? 'bg-amber-50 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300'
+                          : !chunk.loaded
+                            ? 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                            : chunk.source === 'indexeddb'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
+                              : 'bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-300'
+                      }`}
+                    >
+                      {busy
+                        ? '切替中'
+                        : !chunk.loaded
+                          ? '未読込'
+                          : chunk.source === 'indexeddb'
+                            ? 'IDBキャッシュ'
+                            : '通信取得'}
+                    </span>
+                  </label>
+                );
+              })}
             </div>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                allFromCache
-                  ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-0'
-                  : 'bg-sky-50 text-sky-700 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-0'
-              }`}
-            >
-              {allFromCache ? 'キャッシュヒット' : '初回/更新取得'}
-            </span>
           </div>
 
-          <dl className="mt-3 divide-y divide-slate-200 text-xs dark:divide-slate-800/80">
-            <StatusRow
-              label="今回の読込経路"
-              value={
-                allFromCache
-                  ? 'IndexedDB（オフライン即時展開）'
-                  : 'ネットワーク取得 → IDB保存済'
-              }
-            />
-            <StatusRow
-              label="キャッシュ保存数"
-              value={
-                metadata.cacheStats.supported
-                  ? `${metadata.cacheStats.entryCount} ファイル (${formatFileSize(metadata.cacheStats.totalBytes)})`
-                  : 'ブラウザ非対応'
-              }
-            />
-            <StatusRow
-              label="キャッシュバージョン"
-              value={
-                metadata.cacheStats.versions.length > 0
-                  ? metadata.cacheStats.versions.join(', ')
-                  : 'なし'
-              }
-              mono
-            />
-          </dl>
-
-          <button
-            type="button"
-            onClick={onClearCacheAndReload}
-            disabled={reloading || !metadata.cacheStats.supported}
-            className="mt-3 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 active:scale-[0.99] disabled:opacity-50 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/15"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            <span>キャッシュを削除して最新DBを再取得</span>
-          </button>
-        </section>
-
-        {/* 外部リンク集 */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/80 dark:shadow-none">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-            外部リンク集
-          </h2>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            リアルタイムオッズ・パドック・レース映像は公式サイト等と併用してください。
-          </p>
-
-          <div className="mt-3 space-y-2">
-            {EXTERNAL_LINKS.map((link) => (
-              <a
-                key={link.url}
-                href={link.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 transition hover:border-sky-400 hover:bg-sky-50/40 active:scale-[0.99] dark:border-slate-800 dark:bg-slate-950/70 dark:hover:border-sky-500/40 dark:hover:bg-slate-900"
+          {/* サブブロック 3: IndexedDB キャッシュ */}
+          <div className="mt-4 border-t border-slate-200 pt-3.5 dark:border-slate-800">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                <HardDrive className="h-3.5 w-3.5 text-amber-600 dark:text-amber-300" />
+                <span>IndexedDB キャッシュ</span>
+              </span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                  allFromCache
+                    ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-0'
+                    : 'bg-sky-50 text-sky-700 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-0'
+                }`}
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold text-sky-800 dark:bg-sky-500/15 dark:text-sky-300">
-                      {link.badge}
-                    </span>
-                    <span className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
-                      {link.title}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                    {link.desc}
-                  </p>
-                </div>
-                <ExternalLink className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
-              </a>
-            ))}
+                {allFromCache ? 'キャッシュヒット' : '初回/更新取得'}
+              </span>
+            </div>
+
+            <dl className="mt-2 divide-y divide-slate-200 text-xs dark:divide-slate-800/80">
+              <StatusRow
+                label="今回の読込経路"
+                value={
+                  allFromCache
+                    ? 'IndexedDB（オフライン即時展開）'
+                    : 'ネットワーク取得 → IDB保存済'
+                }
+              />
+              <StatusRow
+                label="キャッシュ保存数"
+                value={
+                  metadata.cacheStats.supported
+                    ? `${metadata.cacheStats.entryCount} ファイル (${formatFileSize(metadata.cacheStats.totalBytes)})`
+                    : 'ブラウザ非対応'
+                }
+              />
+              <StatusRow
+                label="キャッシュバージョン"
+                value={
+                  metadata.cacheStats.versions.length > 0
+                    ? metadata.cacheStats.versions.join(', ')
+                    : 'なし'
+                }
+                mono
+              />
+            </dl>
+
+            <button
+              type="button"
+              onClick={onClearCacheAndReload}
+              disabled={reloading || !metadata.cacheStats.supported}
+              className="mt-2.5 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 active:scale-[0.99] disabled:opacity-50 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/15"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>キャッシュを削除して最新DBを再取得</span>
+            </button>
           </div>
-        </section>
+        </CollapsibleCard>
       </div>
 
       <ApiKeyGuideModal
@@ -860,6 +814,79 @@ export function SettingsTab({
         onClose={() => setVisualGuideOpen(false)}
       />
     </div>
+  );
+}
+
+function CollapsibleCard({
+  id,
+  icon,
+  iconBoxClass,
+  title,
+  summary,
+  summaryTone = 'neutral',
+  open,
+  onToggle,
+  children,
+}: {
+  id?: string;
+  icon: React.ReactNode;
+  iconBoxClass: string;
+  title: string;
+  summary: string;
+  summaryTone?: 'neutral' | 'emerald' | 'amber';
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  const pillClass =
+    summaryTone === 'emerald'
+      ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30'
+      : summaryTone === 'amber'
+        ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30'
+        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
+
+  return (
+    <section
+      id={id}
+      className="scroll-mt-16 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900/80 dark:shadow-none"
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 px-4 py-3.5 text-left transition hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+      >
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span
+            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${iconBoxClass}`}
+          >
+            {icon}
+          </span>
+          <h2 className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
+            {title}
+          </h2>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span
+            className={`max-w-[140px] truncate rounded-full px-2 py-0.5 text-[10px] font-semibold tabular-nums ${pillClass}`}
+          >
+            {summary}
+          </span>
+          {open ? (
+            <ChevronUp className="h-4 w-4 text-slate-400" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-slate-400" />
+          )}
+        </div>
+      </button>
+
+      {open && (
+        <div className="border-t border-slate-200 px-4 py-3.5 dark:border-slate-800">
+          {children}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -873,16 +900,7 @@ function ApiKeyGuideAccordion({
   onOpenVisualGuide: () => void;
 }) {
   return (
-    <div className="space-y-2">
-      <button
-        type="button"
-        onClick={onOpenVisualGuide}
-        className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 active:scale-[0.99] dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200 dark:hover:bg-emerald-500/20"
-      >
-        <BookOpen className="h-4 w-4 shrink-0" />
-        <span>画像付きステップガイドを見る（全10画面）</span>
-      </button>
-
+    <div>
       <button
         type="button"
         onClick={onToggle}
@@ -891,7 +909,7 @@ function ApiKeyGuideAccordion({
       >
         <span className="flex items-center gap-1.5">
           <HelpCircle className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-          <span>テキスト手順・無料枠の注意事項</span>
+          <span>APIキーの取得方法（無料・画像付きガイド）</span>
         </span>
         {open ? (
           <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
@@ -952,15 +970,26 @@ function ApiKeyGuideAccordion({
             </ul>
           </div>
 
-          <a
-            href="https://aistudio.google.com/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50/50 px-3 text-xs font-semibold text-sky-700 transition hover:bg-sky-50 dark:border-sky-500/40 dark:bg-slate-900 dark:text-sky-300 dark:hover:bg-slate-800"
-          >
-            <span>Google AI Studio を開く</span>
-            <ExternalLink className="h-3.5 w-3.5" />
-          </a>
+          <div className="space-y-2 pt-0.5">
+            <button
+              type="button"
+              onClick={onOpenVisualGuide}
+              className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 active:scale-[0.99] dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200 dark:hover:bg-emerald-500/20"
+            >
+              <BookOpen className="h-3.5 w-3.5 shrink-0" />
+              <span>画像付きステップガイドを見る（全10画面）</span>
+            </button>
+
+            <a
+              href="https://aistudio.google.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-sky-300 bg-sky-50/50 px-3 text-xs font-semibold text-sky-700 transition hover:bg-sky-50 dark:border-sky-500/40 dark:bg-slate-900 dark:text-sky-300 dark:hover:bg-slate-800"
+            >
+              <span>Google AI Studio を開く</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </div>
         </div>
       )}
     </div>

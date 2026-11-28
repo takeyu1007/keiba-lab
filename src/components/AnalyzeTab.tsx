@@ -1,10 +1,11 @@
-import { ArrowUpDown, ChevronDown, RotateCcw } from 'lucide-react';
+import { ArrowUpDown, ChevronDown, MessageSquarePlus, RotateCcw } from 'lucide-react';
 import type {
   AggregateStats,
   FilterState,
   RaceResult,
   SortKey,
 } from '../types/keiba';
+import type { FeedbackCategory } from '../lib/feedback';
 import { PAGE_SIZE } from '../lib/db';
 import { MAX_COMPARE_ITEMS } from '../lib/storage';
 import { SummaryBar } from './SummaryBar';
@@ -15,6 +16,7 @@ interface AnalyzeTabProps {
   results: RaceResult[];
   stats: AggregateStats;
   totalInDb: number;
+  scopeLabel: string;
   availableYears: number[];
   filters: FilterState;
   activeFilterCount: number;
@@ -25,6 +27,7 @@ interface AnalyzeTabProps {
   onResetFilters: () => void;
   onToggleCompare: (id: number) => void;
   onQuickSearch: (keyword: string) => void;
+  onOpenFeedback: (category?: FeedbackCategory) => void;
 }
 
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
@@ -38,6 +41,7 @@ export function AnalyzeTab({
   results,
   stats,
   totalInDb,
+  scopeLabel,
   availableYears,
   filters,
   activeFilterCount,
@@ -48,6 +52,7 @@ export function AnalyzeTab({
   onResetFilters,
   onToggleCompare,
   onQuickSearch,
+  onOpenFeedback,
 }: AnalyzeTabProps) {
   const compareSet = new Set(compareIds);
   const isTrayFull = compareIds.length >= MAX_COMPARE_ITEMS;
@@ -58,8 +63,10 @@ export function AnalyzeTab({
       <SummaryBar
         stats={stats}
         totalInDb={totalInDb}
+        scopeLabel={scopeLabel}
         activeFilterCount={activeFilterCount}
         onResetFilters={onResetFilters}
+        onOpenFeedback={onOpenFeedback}
       />
 
       <FilterPanel
@@ -120,6 +127,17 @@ export function AnalyzeTab({
               <RotateCcw className="h-3.5 w-3.5" />
               <span>すべての条件をリセット</span>
             </button>
+
+            <div className="mt-4 border-t border-slate-200/80 pt-3 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => onOpenFeedback('追加してほしいレース')}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 underline decoration-slate-300 underline-offset-2 transition hover:text-emerald-700 dark:text-slate-400 dark:decoration-slate-700 dark:hover:text-emerald-300"
+              >
+                <MessageSquarePlus className="h-3.5 w-3.5" />
+                <span>欲しいレースの追加やご要望はこちら →</span>
+              </button>
+            </div>
           </div>
         ) : (
           <>

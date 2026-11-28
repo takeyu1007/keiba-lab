@@ -1,19 +1,24 @@
-import { RotateCcw } from 'lucide-react';
+import { MessageSquarePlus, RotateCcw } from 'lucide-react';
 import type { AggregateStats } from '../types/keiba';
+import type { FeedbackCategory } from '../lib/feedback';
 import { formatPercent } from '../lib/format';
 
 interface SummaryBarProps {
   stats: AggregateStats;
   totalInDb: number;
+  scopeLabel: string;
   activeFilterCount: number;
   onResetFilters: () => void;
+  onOpenFeedback: (category?: FeedbackCategory) => void;
 }
 
 export function SummaryBar({
   stats,
   totalInDb,
+  scopeLabel,
   activeFilterCount,
   onResetFilters,
+  onOpenFeedback,
 }: SummaryBarProps) {
   const roiColor =
     stats.total === 0
@@ -32,28 +37,40 @@ export function SummaryBar({
             <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-emerald-50 text-xs font-black text-emerald-700 ring-1 ring-emerald-300 dark:bg-emerald-500/15 dark:text-emerald-400 dark:ring-emerald-500/30">
               KL
             </span>
-            <h1 className="truncate text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            <h1 className="shrink-0 text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
               Keiba Lab
             </h1>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200 dark:bg-slate-800/90 dark:text-slate-300 dark:ring-0">
-              JC 10年
+            <span className="truncate rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 ring-1 ring-slate-200 dark:bg-slate-800/90 dark:text-slate-300 dark:ring-0">
+              {scopeLabel}
             </span>
           </div>
 
-          {activeFilterCount > 0 ? (
+          <div className="flex shrink-0 items-center gap-1.5">
+            {activeFilterCount > 0 ? (
+              <button
+                type="button"
+                onClick={onResetFilters}
+                className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700 transition active:scale-95 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>クリア ({activeFilterCount})</span>
+              </button>
+            ) : (
+              <span className="text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
+                全{totalInDb}件
+              </span>
+            )}
+
             <button
               type="button"
-              onClick={onResetFilters}
-              className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 transition active:scale-95 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300"
+              onClick={() => onOpenFeedback('追加してほしいレース')}
+              aria-label="ご意見・レース追加の要望を送る"
+              title="ご意見・要望を送る"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-600 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 active:scale-95 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-emerald-500/40 dark:hover:bg-emerald-500/15 dark:hover:text-emerald-300"
             >
-              <RotateCcw className="h-3 w-3" />
-              <span>条件クリア ({activeFilterCount})</span>
+              <MessageSquarePlus className="h-3.5 w-3.5" />
             </button>
-          ) : (
-            <span className="text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
-              全{totalInDb}件対象
-            </span>
-          )}
+          </div>
         </div>
 
         {/* リアルタイム集計サマリーバー */}

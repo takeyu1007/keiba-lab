@@ -37,6 +37,7 @@ jobs:
       - name: Build production bundle
         env:
           VITE_BASE_PATH: /keiba-lab/
+          VITE_FEEDBACK_ENDPOINT: ${{ vars.VITE_FEEDBACK_ENDPOINT }}
         run: npm run build
 
       - name: Add .nojekyll
