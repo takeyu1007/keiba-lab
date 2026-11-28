@@ -86,6 +86,28 @@ export interface AggregateStats {
   winRoi: number;
 }
 
+export interface TrendBucketRow {
+  key: string;
+  label: string;
+  total: number;
+  wins: number;
+  seconds: number;
+  thirds: number;
+  others: number;
+  winRate: number;
+  placeRate: number;
+  showRate: number;
+  winRoi: number;
+}
+
+export interface MacroTrendData {
+  frameBands: TrendBucketRow[];
+  frames: TrendBucketRow[];
+  runningStyles: TrendBucketRow[];
+  popularityBands: TrendBucketRow[];
+  trackConditions: TrendBucketRow[];
+}
+
 export interface ManifestMasterInfo {
   file: string;
   hash?: string;

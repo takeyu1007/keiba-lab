@@ -10,9 +10,11 @@ import type {
   DbMetadata,
   FilterState,
   GradeRaceCount,
+  MacroTrendData,
   ManifestChunkInfo,
   RaceResult,
   RaceStatSummary,
+  TrendBucketRow,
 } from '../types/keiba';
 import {
   clearBinaryCache,
@@ -577,6 +579,228 @@ export class KeibaDatabaseEngine {
       placeRate: 0,
       showRate: 0,
       winRoi: 0,
+    };
+  }
+
+  /**
+   * 現在のフィルタ条件（WHERE句）を引き継ぎ、4つの切り口（枠順・脚質・人気帯・馬場）の
+   * GROUP BY クロス集計を数値カラムのみで高速実行する
+   */
+  queryMacroTrends(filters: FilterState, maxYear: number): MacroTrendData {
+    const { whereSql, params } = buildWhereClause(filters, maxYear);
+
+    const runGroupQuery = (
+      groupExpr: string,
+      extraCond?: string,
+    ): Map<
+      number,
+      {
+        total: number;
+        wins: number;
+        seconds: number;
+        thirds: number;
+        others: number;
+        winOddsSum: number;
+      }
+    > => {
+      const combinedWhere = extraCond
+        ? whereSql
+          ? `${whereSql} AND (${extraCond})`
+          : `WHERE ${extraCond}`
+        : whereSql;
+
+      const sql = `
+        SELECT
+          ${groupExpr} AS grp,
+          COUNT(*) AS total,
+          SUM(CASE WHEN r.finish_order = 1 THEN 1 ELSE 0 END) AS wins,
+          SUM(CASE WHEN r.finish_order = 2 THEN 1 ELSE 0 END) AS seconds,
+          SUM(CASE WHEN r.finish_order = 3 THEN 1 ELSE 0 END) AS thirds,
+          SUM(CASE WHEN r.finish_order >= 4 THEN 1 ELSE 0 END) AS others,
+          SUM(CASE WHEN r.finish_order = 1 THEN COALESCE(r.odds, 0) ELSE 0 END) AS win_odds_sum
+        FROM all_race_results r
+        ${combinedWhere}
+        GROUP BY grp;
+      `;
+
+      const map = new Map<
+        number,
+        {
+          total: number;
+          wins: number;
+          seconds: number;
+          thirds: number;
+          others: number;
+          winOddsSum: number;
+        }
+      >();
+
+      const stmt = this.mainDb.prepare(sql);
+      try {
+        stmt.bind(params);
+        while (stmt.step()) {
+          const obj = stmt.getAsObject();
+          if (obj.grp === null || obj.grp === undefined) continue;
+          const grp = Number(obj.grp);
+          map.set(grp, {
+            total: Number(obj.total ?? 0),
+            wins: Number(obj.wins ?? 0),
+            seconds: Number(obj.seconds ?? 0),
+            thirds: Number(obj.thirds ?? 0),
+            others: Number(obj.others ?? 0),
+            winOddsSum: Number(obj.win_odds_sum ?? 0),
+          });
+        }
+      } finally {
+        stmt.free();
+      }
+      return map;
+    };
+
+    const toRow = (
+      key: string,
+      label: string,
+      acc: {
+        total: number;
+        wins: number;
+        seconds: number;
+        thirds: number;
+        others: number;
+        winOddsSum: number;
+      },
+    ): TrendBucketRow => {
+      const places2 = acc.wins + acc.seconds;
+      const shows3 = places2 + acc.thirds;
+      return {
+        key,
+        label,
+        total: acc.total,
+        wins: acc.wins,
+        seconds: acc.seconds,
+        thirds: acc.thirds,
+        others: acc.others,
+        winRate: acc.total > 0 ? (acc.wins / acc.total) * 100 : 0,
+        placeRate: acc.total > 0 ? (places2 / acc.total) * 100 : 0,
+        showRate: acc.total > 0 ? (shows3 / acc.total) * 100 : 0,
+        winRoi: acc.total > 0 ? (acc.winOddsSum / acc.total) * 100 : 0,
+      };
+    };
+
+    const mergeAcc = (
+      items: Array<{
+        total: number;
+        wins: number;
+        seconds: number;
+        thirds: number;
+        others: number;
+        winOddsSum: number;
+      }>,
+    ) =>
+      items.reduce(
+        (sum, x) => ({
+          total: sum.total + x.total,
+          wins: sum.wins + x.wins,
+          seconds: sum.seconds + x.seconds,
+          thirds: sum.thirds + x.thirds,
+          others: sum.others + x.others,
+          winOddsSum: sum.winOddsSum + x.winOddsSum,
+        }),
+        { total: 0, wins: 0, seconds: 0, thirds: 0, others: 0, winOddsSum: 0 },
+      );
+
+    // ① 枠順（1〜8枠を1クエリで集計し、帯別と1〜8枠別の両方を生成）
+    const frameMap = runGroupQuery('r.frame_no', 'r.frame_no BETWEEN 1 AND 8');
+    const frames: TrendBucketRow[] = [];
+    for (let f = 1; f <= 8; f += 1) {
+      const acc = frameMap.get(f);
+      if (acc && acc.total > 0) {
+        frames.push(toRow(`frame_${f}`, `${f}枠`, acc));
+      }
+    }
+
+    const frameBandDefs: Array<{ key: string; label: string; list: number[] }> = [
+      { key: 'inner', label: '内枠 1〜2枠', list: [1, 2] },
+      { key: 'middle', label: '中枠 3〜6枠', list: [3, 4, 5, 6] },
+      { key: 'outer', label: '外枠 7〜8枠', list: [7, 8] },
+    ];
+    const frameBands: TrendBucketRow[] = [];
+    for (const def of frameBandDefs) {
+      const acc = mergeAcc(
+        def.list
+          .map((n) => frameMap.get(n))
+          .filter((v): v is NonNullable<typeof v> => Boolean(v)),
+      );
+      if (acc.total > 0) {
+        frameBands.push(toRow(def.key, def.label, acc));
+      }
+    }
+
+    // ② 脚質別
+    const styleMap = runGroupQuery(
+      'r.running_style',
+      'r.running_style IS NOT NULL',
+    );
+    const runningStyles: TrendBucketRow[] = [];
+    for (const code of [1, 2, 3, 4]) {
+      const acc = styleMap.get(code);
+      if (acc && acc.total > 0) {
+        runningStyles.push(
+          toRow(`style_${code}`, RUNNING_STYLE_LABELS[code] ?? String(code), acc),
+        );
+      }
+    }
+
+    // ③ 人気帯別（1人気 / 2〜3人気 / 4〜6人気 / 7〜9人気 / 10人気以下）
+    const popExpr = `
+      CASE
+        WHEN r.popularity = 1 THEN 1
+        WHEN r.popularity BETWEEN 2 AND 3 THEN 2
+        WHEN r.popularity BETWEEN 4 AND 6 THEN 3
+        WHEN r.popularity BETWEEN 7 AND 9 THEN 4
+        ELSE 5
+      END
+    `;
+    const popMap = runGroupQuery(popExpr, 'r.popularity IS NOT NULL');
+    const popDefs: Array<[number, string, string]> = [
+      [1, 'pop_1', '1番人気'],
+      [2, 'pop_2_3', '2〜3人気'],
+      [3, 'pop_4_6', '4〜6人気'],
+      [4, 'pop_7_9', '7〜9人気'],
+      [5, 'pop_10p', '10人気以下'],
+    ];
+    const popularityBands: TrendBucketRow[] = [];
+    for (const [code, key, label] of popDefs) {
+      const acc = popMap.get(code);
+      if (acc && acc.total > 0) {
+        popularityBands.push(toRow(key, label, acc));
+      }
+    }
+
+    // ④ 馬場状態別
+    const trackMap = runGroupQuery(
+      'r.track_condition',
+      'r.track_condition BETWEEN 1 AND 4',
+    );
+    const trackConditions: TrendBucketRow[] = [];
+    for (const code of [1, 2, 3, 4]) {
+      const acc = trackMap.get(code);
+      if (acc && acc.total > 0) {
+        trackConditions.push(
+          toRow(
+            `track_${code}`,
+            TRACK_CONDITION_LABELS[code] ?? String(code),
+            acc,
+          ),
+        );
+      }
+    }
+
+    return {
+      frameBands,
+      frames,
+      runningStyles,
+      popularityBands,
+      trackConditions,
     };
   }
 

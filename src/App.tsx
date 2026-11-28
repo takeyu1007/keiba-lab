@@ -5,8 +5,10 @@ import type {
   AggregateStats,
   DbMetadata,
   FilterState,
+  MacroTrendData,
   RaceResult,
 } from './types/keiba';
+import { GRADE_LABELS, PLACE_LABELS, SURFACE_LABELS } from './lib/codes';
 import {
   clearSqliteCache,
   DEFAULT_FILTER_STATE,
@@ -28,6 +30,7 @@ import {
 } from './lib/theme';
 import {
   analyzeCompareItemsWithGemini,
+  analyzeMacroTrendWithGemini,
   clearGeminiApiKey,
   DEFAULT_GEMINI_MODEL,
   loadGeminiConfig,
@@ -35,8 +38,9 @@ import {
   saveGeminiModel,
   type FactAnalysisResult,
   type GeminiConfig,
+  type MacroTrendAnalysisResult,
 } from './lib/gemini';
-import { AnalyzeTab } from './components/AnalyzeTab';
+import { AnalyzeTab, type AnalyzeSubView } from './components/AnalyzeTab';
 import { CompareTab } from './components/CompareTab';
 import { LinksTab } from './components/LinksTab';
 import { SettingsTab } from './components/SettingsTab';
@@ -57,6 +61,21 @@ const EMPTY_STATS: AggregateStats = {
   placeRate: 0,
   showRate: 0,
   winRoi: 0,
+};
+
+const EMPTY_MACRO_TRENDS: MacroTrendData = {
+  frameBands: [],
+  frames: [],
+  runningStyles: [],
+  popularityBands: [],
+  trackConditions: [],
+};
+
+const DISTANCE_BAND_LABELS: Record<string, string> = {
+  sprint: '短距離(〜1400m)',
+  mile: 'マイル(1401〜1800m)',
+  middle: '中距離(1801〜2200m)',
+  long: '長距離(2201m〜)',
 };
 
 export function App() {
@@ -84,6 +103,12 @@ export function App() {
   const [aiResult, setAiResult] = useState<FactAnalysisResult | null>(null);
   const [aiAnalyzedIds, setAiAnalyzedIds] = useState<number[]>([]);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [analyzeSubView, setAnalyzeSubView] = useState<AnalyzeSubView>('list');
+  const [macroAnalyzing, setMacroAnalyzing] = useState(false);
+  const [macroResult, setMacroResult] =
+    useState<MacroTrendAnalysisResult | null>(null);
+  const [macroAnalyzedSig, setMacroAnalyzedSig] = useState<string | null>(null);
+  const [macroError, setMacroError] = useState<string | null>(null);
   const [openGeminiOnSettings, setOpenGeminiOnSettings] = useState(false);
   const [openDbOnSettings, setOpenDbOnSettings] = useState(false);
 
@@ -509,6 +534,103 @@ export function App() {
         ? `全${metadata.raceNames.length}レース`
         : 'チャンク未選択';
 
+  // マクロ傾向分析用の条件シグネチャ・人間可読ラベル・GROUP BY クロス集計
+  const macroConditionSig = useMemo(
+    () => JSON.stringify({ f: queryFilters, t: engineTick }),
+    [queryFilters, engineTick],
+  );
+
+  const conditionSummary = useMemo(() => {
+    const parts: string[] = [scopeLabel];
+    if (queryFilters.grade !== null) {
+      parts.push(GRADE_LABELS[queryFilters.grade] ?? `G${queryFilters.grade}`);
+    }
+    if (queryFilters.place !== null) {
+      parts.push(PLACE_LABELS[queryFilters.place] ?? String(queryFilters.place));
+    }
+    if (queryFilters.surface !== null) {
+      parts.push(SURFACE_LABELS[queryFilters.surface] ?? '');
+    }
+    if (queryFilters.distanceBand !== null) {
+      parts.push(
+        DISTANCE_BAND_LABELS[queryFilters.distanceBand] ??
+          queryFilters.distanceBand,
+      );
+    }
+    if (queryFilters.year.type === 'recent3') parts.push('直近3年');
+    else if (queryFilters.year.type === 'recent5') parts.push('直近5年');
+    else if (queryFilters.year.type === 'recent10') parts.push('直近10年');
+    else if (queryFilters.year.type === 'range') {
+      parts.push(
+        `${queryFilters.year.from ?? ''}〜${queryFilters.year.to ?? ''}年`,
+      );
+    } else if (
+      queryFilters.year.type === 'years' &&
+      queryFilters.year.years.length > 0
+    ) {
+      parts.push(`${queryFilters.year.years.length}年指定`);
+    }
+    if (queryFilters.frameBand === 'inner') parts.push('内枠1〜3');
+    else if (queryFilters.frameBand === 'middle') parts.push('中枠4〜6');
+    else if (queryFilters.frameBand === 'outer') parts.push('外枠7〜8');
+    if (queryFilters.runningStyle) parts.push(queryFilters.runningStyle);
+    if (queryFilters.track === 'good') parts.push('良馬場');
+    else if (queryFilters.track === 'soft') parts.push('稍重〜不良');
+    if (queryFilters.popularityBand === 'fav') parts.push('1〜3人気');
+    else if (queryFilters.popularityBand === 'mid') parts.push('4〜9人気');
+    else if (queryFilters.popularityBand === 'long') parts.push('10人気〜');
+    if (queryFilters.query.trim()) {
+      parts.push(`検索:${queryFilters.query.trim()}`);
+    }
+    return parts.filter(Boolean).join(' / ');
+  }, [scopeLabel, queryFilters]);
+
+  const macroTrends = useMemo<MacroTrendData>(() => {
+    const engine = engineRef.current;
+    if (!engine || !metadata || analyzeSubView !== 'trends') {
+      return EMPTY_MACRO_TRENDS;
+    }
+    return engine.queryMacroTrends(queryFilters, metadata.maxYear);
+  }, [queryFilters, metadata, engineTick, analyzeSubView]);
+
+  const handleRunMacroAnalysis = useCallback(async () => {
+    const engine = engineRef.current;
+    if (!engine || !metadata || !geminiConfig.apiKey.trim()) return;
+    const latestTrends = engine.queryMacroTrends(queryFilters, metadata.maxYear);
+    if (stats.total === 0) return;
+
+    setMacroAnalyzing(true);
+    setMacroError(null);
+    const sigAtStart = macroConditionSig;
+    try {
+      const result = await analyzeMacroTrendWithGemini(
+        latestTrends,
+        stats,
+        conditionSummary,
+        geminiConfig.apiKey,
+        geminiConfig.model,
+      );
+      setMacroResult(result);
+      setMacroAnalyzedSig(sigAtStart);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'マクロ傾向のAI言語化中にエラーが発生しました。';
+      setMacroError(message);
+    } finally {
+      setMacroAnalyzing(false);
+    }
+  }, [
+    metadata,
+    geminiConfig.apiKey,
+    geminiConfig.model,
+    queryFilters,
+    stats,
+    macroConditionSig,
+    conditionSummary,
+  ]);
+
   return (
     <div className="min-h-dvh bg-slate-100 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {/* スマホ幅（〜440px）中央寄せシェル */}
@@ -562,6 +684,18 @@ export function App() {
                   activeFilterCount={activeFilterCount}
                   compareIds={compareIds}
                   hasMore={rows.length < stats.total}
+                  subView={analyzeSubView}
+                  macroTrends={macroTrends}
+                  conditionSummary={conditionSummary}
+                  conditionSignature={macroConditionSig}
+                  geminiConfig={geminiConfig}
+                  macroAnalyzing={macroAnalyzing}
+                  macroResult={macroResult}
+                  macroAnalyzedSig={macroAnalyzedSig}
+                  macroError={macroError}
+                  onChangeSubView={setAnalyzeSubView}
+                  onRunMacroAnalysis={() => void handleRunMacroAnalysis()}
+                  onGoGeminiSettings={handleGoGeminiSettings}
                   onLoadMore={handleLoadMore}
                   onChangeFilters={setFilters}
                   onResetFilters={handleResetFilters}

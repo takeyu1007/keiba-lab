@@ -1,16 +1,28 @@
-import { ArrowUpDown, ChevronDown, MessageSquarePlus, RotateCcw } from 'lucide-react';
+import {
+  ArrowUpDown,
+  BarChart3,
+  ChevronDown,
+  List,
+  MessageSquarePlus,
+  RotateCcw,
+} from 'lucide-react';
 import type {
   AggregateStats,
   FilterState,
+  MacroTrendData,
   RaceResult,
   SortKey,
 } from '../types/keiba';
 import type { FeedbackCategory } from '../lib/feedback';
+import type { GeminiConfig, MacroTrendAnalysisResult } from '../lib/gemini';
 import { PAGE_SIZE } from '../lib/db';
 import { MAX_COMPARE_ITEMS } from '../lib/storage';
 import { SummaryBar } from './SummaryBar';
 import { FilterPanel } from './FilterPanel';
 import { RaceResultCard } from './RaceResultCard';
+import { MacroTrendPanel } from './MacroTrendPanel';
+
+export type AnalyzeSubView = 'list' | 'trends';
 
 interface AnalyzeTabProps {
   results: RaceResult[];
@@ -25,6 +37,18 @@ interface AnalyzeTabProps {
   activeFilterCount: number;
   compareIds: number[];
   hasMore: boolean;
+  subView: AnalyzeSubView;
+  macroTrends: MacroTrendData;
+  conditionSummary: string;
+  conditionSignature: string;
+  geminiConfig: GeminiConfig;
+  macroAnalyzing: boolean;
+  macroResult: MacroTrendAnalysisResult | null;
+  macroAnalyzedSig: string | null;
+  macroError: string | null;
+  onChangeSubView: (view: AnalyzeSubView) => void;
+  onRunMacroAnalysis: () => void;
+  onGoGeminiSettings: () => void;
   onLoadMore: () => void;
   onChangeFilters: (next: FilterState) => void;
   onResetFilters: () => void;
@@ -59,6 +83,18 @@ export function AnalyzeTab({
   activeFilterCount,
   compareIds,
   hasMore,
+  subView,
+  macroTrends,
+  conditionSummary,
+  conditionSignature,
+  geminiConfig,
+  macroAnalyzing,
+  macroResult,
+  macroAnalyzedSig,
+  macroError,
+  onChangeSubView,
+  onRunMacroAnalysis,
+  onGoGeminiSettings,
   onLoadMore,
   onChangeFilters,
   onResetFilters,
@@ -96,8 +132,67 @@ export function AnalyzeTab({
         onReset={onResetFilters}
       />
 
-      {/* 並び替え・件数ヘッダー */}
-      <div className="flex items-center justify-between gap-2 px-3 py-2">
+      {/* 「馬一覧 / 傾向集計・AI」ビュー切替タブ */}
+      <div className="px-3 pt-2.5 pb-1.5">
+        <div
+          role="tablist"
+          aria-label="表示モード切替"
+          className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-slate-900"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === 'list'}
+            onClick={() => onChangeSubView('list')}
+            className={`flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition ${
+              subView === 'list'
+                ? 'bg-white text-emerald-700 shadow-2xs dark:bg-slate-800 dark:text-emerald-300'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+            }`}
+          >
+            <List className="h-3.5 w-3.5" />
+            <span>馬一覧</span>
+            <span className="text-[10px] font-semibold opacity-80 tabular-nums">
+              ({stats.total.toLocaleString()})
+            </span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === 'trends'}
+            onClick={() => onChangeSubView('trends')}
+            className={`flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition ${
+              subView === 'trends'
+                ? 'bg-white text-violet-700 shadow-2xs dark:bg-slate-800 dark:text-violet-300'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+            }`}
+          >
+            <BarChart3 className="h-3.5 w-3.5" />
+            <span>傾向集計・AI</span>
+          </button>
+        </div>
+      </div>
+
+      {subView === 'trends' ? (
+        <div className="pt-1">
+          <MacroTrendPanel
+            trends={macroTrends}
+            overallStats={stats}
+            conditionSummary={conditionSummary}
+            conditionSignature={conditionSignature}
+            geminiConfig={geminiConfig}
+            analyzing={macroAnalyzing}
+            analysisResult={macroResult}
+            analyzedSignature={macroAnalyzedSig}
+            analysisError={macroError}
+            onRunAnalysis={onRunMacroAnalysis}
+            onGoGeminiSettings={onGoGeminiSettings}
+          />
+        </div>
+      ) : (
+        <>
+          {/* 並び替え・件数ヘッダー */}
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5">
         <span className="text-xs font-medium text-slate-500 tabular-nums dark:text-slate-400">
           表示:{' '}
           <strong className="text-slate-900 dark:text-slate-100">
@@ -191,6 +286,8 @@ export function AnalyzeTab({
           </>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }

@@ -1,4 +1,9 @@
-import type { RaceResult } from '../types/keiba';
+import type {
+  AggregateStats,
+  MacroTrendData,
+  RaceResult,
+  TrendBucketRow,
+} from '../types/keiba';
 
 const GEMINI_API_KEY_STORAGE = 'keibalab.geminiApiKey.v1';
 const GEMINI_MODEL_STORAGE = 'keibalab.geminiModel.v1';
@@ -656,4 +661,275 @@ export async function listAvailableGeminiModels(
   }
 
   return filtered;
+}
+
+// ============================================================================
+// Phase 3-A: マクロ傾向分析（SQLite GROUP BY クロス集計結果の AI 言語化）
+// ============================================================================
+
+export interface StructuredMacroTrendReport {
+  strong_patterns: string;
+  weak_patterns: string;
+  upset_conditions: string;
+  data_caveats: string;
+}
+
+export interface MacroTrendSectionDef {
+  key: keyof StructuredMacroTrendReport;
+  badge: string;
+  title: string;
+  subtitle: string;
+  tone: 'emerald' | 'rose' | 'amber' | 'slate';
+}
+
+export const MACRO_TREND_SECTIONS: ReadonlyArray<MacroTrendSectionDef> = [
+  {
+    key: 'strong_patterns',
+    badge: '①',
+    title: '好走パターン（買い材料）',
+    subtitle: '数値が突出している枠・脚質・人気帯',
+    tone: 'emerald',
+  },
+  {
+    key: 'weak_patterns',
+    badge: '②',
+    title: '苦戦パターン（消し・割引材料）',
+    subtitle: '好走率・回収率が極端に低いゾーン',
+    tone: 'rose',
+  },
+  {
+    key: 'upset_conditions',
+    badge: '③',
+    title: '穴馬の激走条件',
+    subtitle: '人気薄が馬券内に絡む際の共通点',
+    tone: 'amber',
+  },
+  {
+    key: 'data_caveats',
+    badge: '④',
+    title: 'データ上の注意点',
+    subtitle: '母数不足や偏りに関する客観的補足',
+    tone: 'slate',
+  },
+];
+
+export interface MacroTrendAnalysisResult {
+  report: StructuredMacroTrendReport;
+  conditionSummary: string;
+  model: string;
+  elapsedMs: number;
+  totalTokens: number | null;
+}
+
+const GEMINI_MACRO_SYSTEM_PROMPT = [
+  'あなたは論理的な競馬データ分析を支援する統計アナリストです。',
+  '',
+  '【絶対厳守の禁止事項】',
+  '1. 特定の馬の予想・推奨や根拠のない断定は絶対に行わないでください。',
+  '2. 挨拶や前置き文は一切含めず、指定された JSON オブジェクトのみを返してください。',
+  '3. 全行の単なる読み上げではなく、全体ベースラインとの差や回収率の歪みなど、予想の組み立てに直結する特徴だけを各キー1〜2文で端的に言語化してください。',
+  '',
+  '【出力方針】',
+  '- strong_patterns: 全体平均と比較して複勝率・勝率・単勝回収率が明確に高い枠順・脚質・人気帯・馬場条件の特徴',
+  '- weak_patterns: 明らかに勝率・複勝率・単勝回収率が落ち込む割引ゾーンや危険パターン',
+  '- upset_conditions: 4番人気以下（中穴〜大穴）や単勝回収率100%超ゾーンから読み取れる、波乱・穴馬激走の傾向や狙い目',
+  '- data_caveats: 母数（出走数）が少ない条件、重/不良馬場のサンプル不足、特定条件への偏りなど判断時に注意すべき統計的補足',
+].join('\n');
+
+const MACRO_TREND_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    strong_patterns: {
+      type: 'STRING',
+      description:
+        '① 好走パターン（買い材料）：数値が突出している枠・脚質・人気帯・馬場の特徴を1〜2文で端的に記述。',
+    },
+    weak_patterns: {
+      type: 'STRING',
+      description:
+        '② 苦戦パターン（消し・割引材料）：極端に好走率・回収率が低いゾーンを1〜2文で端的に記述。',
+    },
+    upset_conditions: {
+      type: 'STRING',
+      description:
+        '③ 穴馬の激走条件：人気薄が馬券内に絡む際の共通点・高回収率ゾーンを1〜2文で記述。',
+    },
+    data_caveats: {
+      type: 'STRING',
+      description:
+        '④ データ上の注意点：母数不足やサンプル偏りに関する客観的補足を1〜2文で記述。',
+    },
+  },
+  required: [
+    'strong_patterns',
+    'weak_patterns',
+    'upset_conditions',
+    'data_caveats',
+  ],
+};
+
+function compactBuckets(rows: TrendBucketRow[]) {
+  return rows.map((r) => ({
+    label: r.label,
+    n: r.total,
+    record: `${r.wins}-${r.seconds}-${r.thirds}`,
+    winPct: Number(r.winRate.toFixed(1)),
+    placePct: Number(r.placeRate.toFixed(1)),
+    showPct: Number(r.showRate.toFixed(1)),
+    winRoi: Number(r.winRoi.toFixed(1)),
+  }));
+}
+
+export function buildCompactMacroPayload(
+  trends: MacroTrendData,
+  overall: AggregateStats,
+  conditionSummary: string,
+) {
+  return {
+    condition: conditionSummary,
+    overall: {
+      n: overall.total,
+      record: `${overall.wins}-${overall.seconds}-${overall.thirds}-${overall.others}`,
+      winPct: Number(overall.winRate.toFixed(1)),
+      placePct: Number(overall.placeRate.toFixed(1)),
+      showPct: Number(overall.showRate.toFixed(1)),
+      winRoi: Number(overall.winRoi.toFixed(1)),
+    },
+    byFrameBand: compactBuckets(trends.frameBands),
+    byFrame: compactBuckets(trends.frames),
+    byRunningStyle: compactBuckets(trends.runningStyles),
+    byPopularity: compactBuckets(trends.popularityBands),
+    byTrackCondition: compactBuckets(trends.trackConditions),
+  };
+}
+
+function parseStructuredMacroReport(rawText: string): StructuredMacroTrendReport {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    throw new GeminiApiError(
+      'AIからのJSON構造化応答の解析に失敗しました。再生成をお試しください。',
+    );
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new GeminiApiError(
+      'AIの応答形式が想定と異なりました。再生成をお試しください。',
+    );
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  const readField = (key: keyof StructuredMacroTrendReport): string => {
+    const val = obj[key];
+    return typeof val === 'string' ? val.trim() : '';
+  };
+
+  const report: StructuredMacroTrendReport = {
+    strong_patterns: readField('strong_patterns'),
+    weak_patterns: readField('weak_patterns'),
+    upset_conditions: readField('upset_conditions'),
+    data_caveats: readField('data_caveats'),
+  };
+
+  if (
+    !report.strong_patterns &&
+    !report.weak_patterns &&
+    !report.upset_conditions &&
+    !report.data_caveats
+  ) {
+    throw new GeminiApiError(
+      'AIから有効な傾向レポートを取得できませんでした。再生成をお試しください。',
+    );
+  }
+
+  return report;
+}
+
+export function formatMacroReportMarkdown(
+  report: StructuredMacroTrendReport,
+  conditionSummary: string,
+): string {
+  const lines: string[] = [
+    `# マクロ傾向分析（${conditionSummary}）`,
+    '',
+  ];
+  for (const sec of MACRO_TREND_SECTIONS) {
+    const body = report[sec.key];
+    if (body) {
+      lines.push(`### ${sec.badge} ${sec.title}`, body, '');
+    }
+  }
+  return lines.join('\n').trim();
+}
+
+/**
+ * SQLite GROUP BY クロス集計結果（軽量JSONのみ）を Gemini API へ送信し、
+ * マクロ傾向を4ブロックの構造化JSONで言語化する
+ */
+export async function analyzeMacroTrendWithGemini(
+  trends: MacroTrendData,
+  overall: AggregateStats,
+  conditionSummary: string,
+  apiKey: string,
+  model: string,
+): Promise<MacroTrendAnalysisResult> {
+  if (overall.total === 0) {
+    throw new GeminiApiError('該当データが0件のため傾向を分析できません。');
+  }
+
+  const trimmedModel = model.trim() || DEFAULT_GEMINI_MODEL;
+  const compactPayload = buildCompactMacroPayload(
+    trends,
+    overall,
+    conditionSummary,
+  );
+
+  const { data, elapsedMs } = await callGeminiApi(apiKey, trimmedModel, {
+    systemInstruction: {
+      parts: [{ text: GEMINI_MACRO_SYSTEM_PROMPT }],
+    },
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          {
+            text: `対象条件と条件別クロス集計データ:\n${JSON.stringify(compactPayload)}`,
+          },
+        ],
+      },
+    ],
+    generationConfig: {
+      temperature: 0.2,
+      maxOutputTokens: 1200,
+      responseMimeType: 'application/json',
+      responseSchema: MACRO_TREND_RESPONSE_SCHEMA,
+    },
+  });
+
+  const parts = data.candidates?.[0]?.content?.parts ?? [];
+  const rawText = parts
+    .map((p) => p.text ?? '')
+    .join('')
+    .trim();
+
+  if (!rawText) {
+    throw new GeminiApiError(
+      'AIから有効な応答を取得できませんでした。再試行してください。',
+    );
+  }
+
+  return {
+    report: parseStructuredMacroReport(rawText),
+    conditionSummary,
+    model: trimmedModel,
+    elapsedMs,
+    totalTokens: data.usageMetadata?.totalTokenCount ?? null,
+  };
 }
