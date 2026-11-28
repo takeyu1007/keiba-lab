@@ -52,7 +52,9 @@ import { SettingsTab } from './components/SettingsTab';
 import { BottomNav } from './components/BottomNav';
 import { FeedbackModal } from './components/FeedbackModal';
 import { RacePickerModal } from './components/RacePickerModal';
+import { HelpGuideModal } from './components/HelpGuideModal';
 import type { FeedbackCategory } from './lib/feedback';
+import type { HelpJumpTarget, HelpTopicId } from './lib/helpGuide';
 
 const EMPTY_STATS: AggregateStats = {
   total: 0,
@@ -139,6 +141,7 @@ export function App() {
   const [feedbackCategory, setFeedbackCategory] =
     useState<FeedbackCategory>('追加してほしいレース');
   const [racePickerOpen, setRacePickerOpen] = useState(false);
+  const [helpTopic, setHelpTopic] = useState<HelpTopicId | null>(null);
 
   // カラーテーマ適用 + OS設定追従（system選択時）
   useEffect(() => {
@@ -541,6 +544,21 @@ export function App() {
     [],
   );
 
+  const handleOpenHelp = useCallback((topic: HelpTopicId = 'overview') => {
+    setHelpTopic(topic);
+  }, []);
+
+  const handleJumpFromHelp = useCallback((target: HelpJumpTarget) => {
+    setOpenGeminiOnSettings(false);
+    setOpenDbOnSettings(false);
+    setActiveTab(target.tab);
+    if (target.tab === 'analyze' && target.subView) {
+      setAnalyzeSubView(target.subView);
+    }
+    setHelpTopic(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
   const selectedRaceStat = useMemo(
     () =>
       filters.raceNameId !== null
@@ -763,6 +781,7 @@ export function App() {
                   onToggleCompare={handleToggleCompare}
                   onQuickSearch={handleQuickSearch}
                   onOpenFeedback={handleOpenFeedback}
+                  onOpenHelp={handleOpenHelp}
                 />
               )}
 
@@ -783,11 +802,15 @@ export function App() {
                   onGoAnalyze={() => handleSelectTab('analyze')}
                   onGoSettings={handleGoGeminiSettings}
                   onGoDbSettings={handleGoDbSettings}
+                  onOpenHelp={handleOpenHelp}
                 />
               )}
 
               {activeTab === 'links' && (
-                <LinksTab onOpenFeedback={handleOpenFeedback} />
+                <LinksTab
+                  onOpenFeedback={handleOpenFeedback}
+                  onOpenHelp={handleOpenHelp}
+                />
               )}
 
               {activeTab === 'settings' && (
@@ -812,6 +835,7 @@ export function App() {
                     void handleToggleChunk(id, enabled)
                   }
                   onOpenFeedback={handleOpenFeedback}
+                  onOpenHelp={handleOpenHelp}
                 />
               )}
 
@@ -885,6 +909,14 @@ export function App() {
               selectedRaceNameId={filters.raceNameId}
               onSelect={handleSelectRace}
               onClose={() => setRacePickerOpen(false)}
+            />
+
+            <HelpGuideModal
+              topic={helpTopic}
+              activeTab={activeTab}
+              onSelectTopic={setHelpTopic}
+              onClose={() => setHelpTopic(null)}
+              onJump={handleJumpFromHelp}
             />
           </>
         )}

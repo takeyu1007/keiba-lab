@@ -1,7 +1,9 @@
 import { ChevronDown, MessageSquarePlus, RotateCcw, X } from 'lucide-react';
 import type { AggregateStats } from '../types/keiba';
 import type { FeedbackCategory } from '../lib/feedback';
+import type { HelpTopicId } from '../lib/helpGuide';
 import { formatPercent } from '../lib/format';
+import { HelpIconButton } from './HelpGuideModal';
 
 interface SummaryBarProps {
   stats: AggregateStats;
@@ -13,6 +15,7 @@ interface SummaryBarProps {
   onClearRaceFilter: () => void;
   onResetFilters: () => void;
   onOpenFeedback: (category?: FeedbackCategory) => void;
+  onOpenHelp: (topic: HelpTopicId) => void;
 }
 
 export function SummaryBar({
@@ -25,6 +28,7 @@ export function SummaryBar({
   onClearRaceFilter,
   onResetFilters,
   onOpenFeedback,
+  onOpenHelp,
 }: SummaryBarProps) {
   const roiColor =
     stats.total === 0
@@ -93,6 +97,12 @@ export function SummaryBar({
               </span>
             )}
 
+            <HelpIconButton
+              size="header"
+              label="サイトマップ・使い方ガイドを開く"
+              onClick={() => onOpenHelp('overview')}
+            />
+
             <button
               type="button"
               onClick={() => onOpenFeedback('追加してほしいレース')}
@@ -145,8 +155,13 @@ export function SummaryBar({
 
           {/* 競馬の着度数表記 {1着}-{2着}-{3着}-{4着以下} */}
           <div className="mt-1.5 flex items-center justify-between rounded-lg bg-white px-2.5 py-1 text-[11px] ring-1 ring-slate-200/80 dark:bg-slate-950/70 dark:ring-0">
-            <span className="font-medium text-slate-600 dark:text-slate-400">
-              着度数（1着-2着-3着-着外）
+            <span className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-400">
+              <span>着度数（1着-2着-3着-着外）</span>
+              <HelpIconButton
+                size="xs"
+                label="集計サマリー・単回収率・着度数の見方"
+                onClick={() => onOpenHelp('summary')}
+              />
             </span>
             <span
               className="font-bold tracking-wide tabular-nums"

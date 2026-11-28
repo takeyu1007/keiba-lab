@@ -22,6 +22,8 @@ import {
   type MacroTrendAnalysisResult,
 } from '../lib/gemini';
 import { formatPercent, getFrameColorStyle } from '../lib/format';
+import type { HelpTopicId } from '../lib/helpGuide';
+import { HelpIconButton } from './HelpGuideModal';
 
 interface MacroTrendPanelProps {
   trends: MacroTrendData;
@@ -35,6 +37,7 @@ interface MacroTrendPanelProps {
   analysisError: string | null;
   onRunAnalysis: () => void;
   onGoGeminiSettings: () => void;
+  onOpenHelp: (topic: HelpTopicId) => void;
 }
 
 const MIN_HIGHLIGHT_SAMPLE = 5;
@@ -51,6 +54,7 @@ export function MacroTrendPanel({
   analysisError,
   onRunAnalysis,
   onGoGeminiSettings,
+  onOpenHelp,
 }: MacroTrendPanelProps) {
   const [frameMode, setFrameMode] = useState<'band' | 'each'>('band');
   const [copied, setCopied] = useState(false);
@@ -106,9 +110,16 @@ export function MacroTrendPanel({
               <Sparkles className="h-4 w-4" />
             </span>
             <div className="min-w-0">
-              <h2 className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                マクロ傾向 AI 言語化
-              </h2>
+              <div className="flex items-center gap-1">
+                <h2 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                  マクロ傾向 AI 言語化
+                </h2>
+                <HelpIconButton
+                  size="xs"
+                  label="傾向集計・AI言語化の見方"
+                  onClick={() => onOpenHelp('trends_ai')}
+                />
+              </div>
               <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">
                 対象: {conditionSummary}（{overallStats.total.toLocaleString()}件）
               </p>

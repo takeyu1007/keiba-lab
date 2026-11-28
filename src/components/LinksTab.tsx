@@ -1,5 +1,7 @@
 import { Compass, ExternalLink, MessageSquarePlus } from 'lucide-react';
 import type { FeedbackCategory } from '../lib/feedback';
+import type { HelpTopicId } from '../lib/helpGuide';
+import { HelpIconButton } from './HelpGuideModal';
 
 interface LinkItem {
   title: string;
@@ -67,17 +69,25 @@ const LINK_GROUPS: readonly LinkGroup[] = [
 
 interface LinksTabProps {
   onOpenFeedback: (category?: FeedbackCategory) => void;
+  onOpenHelp: (topic: HelpTopicId) => void;
 }
 
-export function LinksTab({ onOpenFeedback }: LinksTabProps) {
+export function LinksTab({ onOpenFeedback, onOpenHelp }: LinksTabProps) {
   return (
     <div className="flex flex-col pb-24">
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 px-3 py-3 backdrop-blur-md safe-top dark:border-slate-800/90 dark:bg-slate-950/92">
-        <div className="flex items-center gap-2">
-          <Compass className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-          <h1 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-            外部リンク集
-          </h1>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Compass className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            <h1 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              外部リンク集
+            </h1>
+          </div>
+          <HelpIconButton
+            size="header"
+            label="サイトマップ・使い方ガイドを開く"
+            onClick={() => onOpenHelp('overview')}
+          />
         </div>
       </header>
 

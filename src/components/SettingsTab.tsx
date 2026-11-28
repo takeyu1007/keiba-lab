@@ -14,6 +14,7 @@ import {
   KeyRound,
   Layers,
   Loader2,
+  Map as MapIcon,
   MessageSquarePlus,
   Moon,
   Palette,
@@ -36,8 +37,10 @@ import {
   type GeminiConfig,
 } from '../lib/gemini';
 import type { FeedbackCategory } from '../lib/feedback';
+import type { HelpTopicId } from '../lib/helpGuide';
 import { formatFileSize } from '../lib/format';
 import { ApiKeyGuideModal } from './ApiKeyGuideModal';
+import { HelpIconButton } from './HelpGuideModal';
 
 interface SettingsTabProps {
   metadata: DbMetadata;
@@ -56,6 +59,7 @@ interface SettingsTabProps {
   onClearCacheAndReload: () => void;
   onToggleChunk: (chunkId: string, enabled: boolean) => void;
   onOpenFeedback: (category?: FeedbackCategory) => void;
+  onOpenHelp: (topic: HelpTopicId) => void;
 }
 
 const MANUAL_THEME_OPTIONS: {
@@ -96,6 +100,7 @@ export function SettingsTab({
   onClearCacheAndReload,
   onToggleChunk,
   onOpenFeedback,
+  onOpenHelp,
 }: SettingsTabProps) {
   const hasSavedKey = geminiConfig.apiKey.trim().length > 0;
 
@@ -234,15 +239,58 @@ export function SettingsTab({
   return (
     <div className="flex flex-col pb-24">
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 px-3 py-3 backdrop-blur-md safe-top dark:border-slate-800/90 dark:bg-slate-950/92">
-        <div className="flex items-center gap-2">
-          <Settings className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-          <h1 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-            設定・データ管理
-          </h1>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Settings className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            <h1 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              設定・データ管理
+            </h1>
+          </div>
+          <HelpIconButton
+            size="header"
+            label="サイトマップ・使い方ガイドを開く"
+            onClick={() => onOpenHelp('overview')}
+          />
         </div>
       </header>
 
       <div className="space-y-3 px-3 pt-3">
+        {/* 常設（折りたたまない）：アプリ全体マップ・使い方ガイド */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900/80 dark:shadow-none">
+          <div className="flex items-center gap-2">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30">
+              <MapIcon className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                サイトマップ・使い方ガイド
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                全機能の一覧・画面ジャンプ・指標や用語の解説
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-2.5 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenHelp('overview')}
+              className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 active:scale-[0.99] dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200"
+            >
+              <MapIcon className="h-3.5 w-3.5" />
+              <span>全体マップ</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenHelp('glossary')}
+              className="flex h-9 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 active:scale-[0.99] dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span>用語・計算式</span>
+            </button>
+          </div>
+        </section>
+
         {/* 常設（折りたたまない）：ご意見・要望を送る */}
         <section className="rounded-2xl border border-emerald-300/80 bg-gradient-to-br from-emerald-50/90 via-white to-white p-4 shadow-2xs dark:border-emerald-500/35 dark:from-emerald-950/35 dark:via-slate-900/90 dark:to-slate-900/80 dark:shadow-none">
           <div className="flex items-center gap-2">
@@ -708,8 +756,13 @@ export function SettingsTab({
           {/* サブブロック 1: SQLite ステータス */}
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                SQLite 状態
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                <span>SQLite 状態</span>
+                <HelpIconButton
+                  size="xs"
+                  label="DB・チャンク・キャッシュの仕組み"
+                  onClick={() => onOpenHelp('settings_db')}
+                />
               </span>
               <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30">
                 v{metadata.version}

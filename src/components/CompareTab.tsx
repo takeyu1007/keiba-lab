@@ -34,6 +34,8 @@ import {
   getWeightDiffClass,
 } from '../lib/format';
 import { MAX_COMPARE_ITEMS } from '../lib/storage';
+import type { HelpTopicId } from '../lib/helpGuide';
+import { HelpIconButton } from './HelpGuideModal';
 
 interface CompareTabProps {
   items: RaceResult[];
@@ -51,6 +53,7 @@ interface CompareTabProps {
   onGoAnalyze: () => void;
   onGoSettings: () => void;
   onGoDbSettings: () => void;
+  onOpenHelp: (topic: HelpTopicId) => void;
 }
 
 function normalizeIdSignature(ids: number[]): string {
@@ -73,6 +76,7 @@ export function CompareTab({
   onGoAnalyze,
   onGoSettings,
   onGoDbSettings,
+  onOpenHelp,
 }: CompareTabProps) {
   const [copied, setCopied] = useState(false);
 
@@ -142,16 +146,23 @@ export function CompareTab({
             </span>
           </div>
 
-          {(items.length > 0 || missingCount > 0) && (
-            <button
-              type="button"
-              onClick={onClearAll}
-              className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 transition active:scale-95 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-300"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>一括クリア</span>
-            </button>
-          )}
+          <div className="flex items-center gap-1.5">
+            {(items.length > 0 || missingCount > 0) && (
+              <button
+                type="button"
+                onClick={onClearAll}
+                className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 transition active:scale-95 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-300"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>一括クリア</span>
+              </button>
+            )}
+            <HelpIconButton
+              size="header"
+              label="比較トレイ・AIファクト整理の使い方"
+              onClick={() => onOpenHelp('compare_ai')}
+            />
+          </div>
         </div>
       </header>
 

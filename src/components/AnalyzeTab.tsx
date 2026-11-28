@@ -16,6 +16,7 @@ import type {
 } from '../types/keiba';
 import type { FeedbackCategory } from '../lib/feedback';
 import type { GeminiConfig, MacroTrendAnalysisResult } from '../lib/gemini';
+import type { HelpTopicId } from '../lib/helpGuide';
 import { PAGE_SIZE } from '../lib/db';
 import { MAX_COMPARE_ITEMS } from '../lib/storage';
 import { SummaryBar } from './SummaryBar';
@@ -60,6 +61,7 @@ interface AnalyzeTabProps {
   onToggleCompare: (id: number) => void;
   onQuickSearch: (type: 'horse' | 'jockey', name: string) => void;
   onOpenFeedback: (category?: FeedbackCategory) => void;
+  onOpenHelp: (topic: HelpTopicId) => void;
 }
 
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
@@ -108,6 +110,7 @@ export function AnalyzeTab({
   onToggleCompare,
   onQuickSearch,
   onOpenFeedback,
+  onOpenHelp,
 }: AnalyzeTabProps) {
   const compareSet = new Set(compareIds);
   const isTrayFull = compareIds.length >= MAX_COMPARE_ITEMS;
@@ -125,6 +128,7 @@ export function AnalyzeTab({
         onClearRaceFilter={onClearRaceFilter}
         onResetFilters={onResetFilters}
         onOpenFeedback={onOpenFeedback}
+        onOpenHelp={onOpenHelp}
       />
 
       <FilterPanel
@@ -137,6 +141,7 @@ export function AnalyzeTab({
         activeFilterCount={activeFilterCount}
         onChange={onChangeFilters}
         onReset={onResetFilters}
+        onOpenHelp={onOpenHelp}
       />
 
       {/* 「馬一覧 / 傾向集計・AI」ビュー切替タブ */}
@@ -194,6 +199,7 @@ export function AnalyzeTab({
             analysisError={macroError}
             onRunAnalysis={onRunMacroAnalysis}
             onGoGeminiSettings={onGoGeminiSettings}
+            onOpenHelp={onOpenHelp}
           />
         </div>
       ) : (

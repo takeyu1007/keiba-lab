@@ -1,0 +1,311 @@
+import type { ActiveTab } from '../types/keiba';
+
+export type HelpTopicId =
+  | 'overview'
+  | 'summary'
+  | 'search_filter'
+  | 'trends_ai'
+  | 'compare_ai'
+  | 'settings_db'
+  | 'glossary';
+
+export interface HelpJumpTarget {
+  tab: ActiveTab;
+  subView?: 'list' | 'trends';
+  label: string;
+}
+
+export interface HelpPoint {
+  heading: string;
+  body: string;
+  example?: string;
+}
+
+export interface HelpTopic {
+  id: HelpTopicId;
+  shortTitle: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  jumpTarget?: HelpJumpTarget;
+  points: HelpPoint[];
+}
+
+export interface SitemapFeatureItem {
+  title: string;
+  summary: string;
+  helpTopic?: HelpTopicId;
+  jumpTarget?: HelpJumpTarget;
+}
+
+export interface SitemapTabGroup {
+  tab: ActiveTab;
+  tabLabel: string;
+  tagline: string;
+  accent: 'emerald' | 'violet' | 'sky' | 'slate';
+  features: SitemapFeatureItem[];
+}
+
+export const SITEMAP_GROUPS: readonly SitemapTabGroup[] = [
+  {
+    tab: 'analyze',
+    tabLabel: 'タブ1：分析・検索',
+    tagline: 'レース絞り込み・リアルタイム集計・傾向クロス集計＆AI言語化',
+    accent: 'emerald',
+    features: [
+      {
+        title: 'レース切替ピッカー＆集計サマリー',
+        summary:
+          '全24 G1 横断または個別レース1タップ切替。勝率・連対率・複勝率・単回収・着度数を即時集計。',
+        helpTopic: 'summary',
+        jumpTarget: { tab: 'analyze', subView: 'list', label: '分析を開く' },
+      },
+      {
+        title: '揺れ吸収検索＆複数選択フィルタ',
+        summary:
+          '漢字・かな・ローマ字で候補表示。騎手/馬の複数選択や、枠順・脚質・馬場・人気帯のOR組み合わせに対応。',
+        helpTopic: 'search_filter',
+        jumpTarget: { tab: 'analyze', subView: 'list', label: '検索を開く' },
+      },
+      {
+        title: '傾向集計・AI 言語化',
+        summary:
+          '現在条件での枠順・脚質・人気帯・馬場別クロス集計と、Gemini AI による4ブロック傾向レポート。',
+        helpTopic: 'trends_ai',
+        jumpTarget: {
+          tab: 'analyze',
+          subView: 'trends',
+          label: '傾向集計を開く',
+        },
+      },
+    ],
+  },
+  {
+    tab: 'compare',
+    tabLabel: 'タブ2：比較・AI',
+    tagline: 'ピン留めした最大5頭の横並び比較とAIファクト整理',
+    accent: 'violet',
+    features: [
+      {
+        title: '最大5頭の横並び比較テーブル',
+        summary:
+          '気になる馬をピン留めして着順・タイム・上がり3F・通過順・馬体重を一覧比較（トップ値は緑強調）。',
+        helpTopic: 'compare_ai',
+        jumpTarget: { tab: 'compare', label: '比較を開く' },
+      },
+      {
+        title: 'AI ファクト整理（予想禁止・仮説重視）',
+        summary:
+          '比較トレイ内のデータ同士を突き合わせ、好走条件・リスク・適性仮説・検証視点を構造化整理。',
+        helpTopic: 'compare_ai',
+        jumpTarget: { tab: 'compare', label: '比較AIを開く' },
+      },
+    ],
+  },
+  {
+    tab: 'links',
+    tabLabel: 'タブ3：リンク',
+    tagline: 'リアルタイムオッズ・馬場クッション値・血統などの外部補完',
+    accent: 'sky',
+    features: [
+      {
+        title: 'JRA公式・netkeiba 補完リンク集',
+        summary:
+          '当日の出馬表・馬場状態・パドック・血統など、過去DBにないリアルタイム情報へ1タップで遷移。',
+        jumpTarget: { tab: 'links', label: 'リンクを開く' },
+      },
+    ],
+  },
+  {
+    tab: 'settings',
+    tabLabel: 'タブ4：設定・DB',
+    tagline: '要望送信・テーマ切替・Gemini API設定・SQLiteチャンク管理',
+    accent: 'slate',
+    features: [
+      {
+        title: 'ご意見・要望 / テーマ / Gemini API / DB管理',
+        summary:
+          '匿名フィードバック送信、ライト/ダーク切替、無料枠APIキー設定、チャンクON/OFF・キャッシュ更新。',
+        helpTopic: 'settings_db',
+        jumpTarget: { tab: 'settings', label: '設定を開く' },
+      },
+    ],
+  },
+];
+
+export const HELP_TOPICS: Record<HelpTopicId, HelpTopic> = {
+  overview: {
+    id: 'overview',
+    shortTitle: '全体マップ',
+    title: 'Keiba Lab サイトマップ',
+    subtitle: 'このアプリでできること・各画面への近道',
+    badge: 'サイトマップ',
+    points: [],
+  },
+  summary: {
+    id: 'summary',
+    shortTitle: '集計バー',
+    title: '集計サマリーバーの見方',
+    subtitle: '現在絞り込んでいる出走データ全体の成績を自動計算',
+    badge: '分析・検索',
+    jumpTarget: { tab: 'analyze', subView: 'list', label: '分析・検索を開く' },
+    points: [
+      {
+        heading: '対象データ（母数・該当件数）',
+        body: '画面左上の「レース選択」と下の「検索・フィルタ条件」に一致した出走レコードの合計です。未絞り込み時はロード済み全レースの全出走馬が対象になります。',
+        example: '例：有馬記念 × 内枠1〜3 → 有馬記念で1〜3枠だった馬だけの成績を集計',
+      },
+      {
+        heading: '勝率 / 連対率 / 複勝率',
+        body: '勝率＝1着の割合、連対率＝2着以内の割合、複勝率＝3着以内の割合です（それぞれ該当件数で割った値）。',
+      },
+      {
+        heading: '単回収（単勝回収率）',
+        body: '該当するすべての馬の単勝を毎回100円ずつ買ったと仮定した回収率です。計算式は「1着になった馬の単勝オッズ合計 ÷ 該当件数 × 100」。100%を超えると緑色で強調されます。',
+        example: '例：10頭該当し、そのうち単勝12.5倍の馬が1勝 → 12.5 ÷ 10 × 100 = 125.0%',
+      },
+      {
+        heading: '着度数（1着-2着-3着-着外）',
+        body: '競馬新聞でおなじみの表記です。左から「1着回数 - 2着回数 - 3着回数 - 4着以下（中止・取消含む）」を示します。',
+      },
+    ],
+  },
+  search_filter: {
+    id: 'search_filter',
+    shortTitle: '検索・条件',
+    title: '検索＆フィルタの使い方',
+    subtitle: '揺れ吸収オートコンプリートと複数選択の論理ルール',
+    badge: '分析・検索',
+    jumpTarget: { tab: 'analyze', subView: 'list', label: '検索画面を開く' },
+    points: [
+      {
+        heading: '漢字・かな・ローマ字の揺れ吸収',
+        body: '入力途中でも候補ドロップダウンが表示されます。外国人騎手の英語スペルや苗字の一部でもヒットします。',
+        example: '例：「yoko」「横」→ 横山4騎手 ／ 「lema」「るめ」→ C.ルメール ／ 「dou」→ ドウデュース',
+      },
+      {
+        heading: '「決定」ボタンと複数選択チップ（OR / AND）',
+        body: '候補タップまたは「決定」で検索窓の下にチップが追加されます。同じ種類（騎手同士・馬同士）は OR（いずれか）、異なる種類（騎手×馬）は AND（その組み合わせ）で絞り込みます。',
+        example: '例：「C.ルメール」＋「武豊」→ 2人の騎乗データ ／ 「武豊」＋「ドウデュース」→ コンビ時のみ',
+      },
+      {
+        heading: 'フィルタチップの複数選択（各行 OR・行間 AND）',
+        body: '競馬場・距離帯・枠順帯・脚質・馬場・人気帯は、同じ行の中で複数選べます。別の行と組み合わせると AND 条件になり、行内の全選択肢を選ぶと自動で「すべて」に戻ります。',
+        example: '例：脚質「逃げ」＋「差し」× 人気帯「1〜3人気」＋「4〜9人気」',
+      },
+      {
+        heading: 'レース切替ピッカーとカードタップ検索',
+        body: 'ヘッダー左上の「全24レース ▾」から個別G1へ1タップ切替（URLの #race= にも連動）。結果カード内の馬名・騎手名タップでもチップに追加できます。',
+      },
+    ],
+  },
+  trends_ai: {
+    id: 'trends_ai',
+    shortTitle: '傾向・AI',
+    title: '傾向集計・AI 言語化の見方',
+    subtitle: '現在条件のクロス集計表と AI 傾向レポート',
+    badge: '分析・検索',
+    jumpTarget: {
+      tab: 'analyze',
+      subView: 'trends',
+      label: '傾向集計・AIを開く',
+    },
+    points: [
+      {
+        heading: '4つの切り口でリアルタイム集計',
+        body: '現在選択中のレース・フィルタ条件をそのまま引き継ぎ、①枠順別（帯別 ⇔ 1〜8枠別切替）②脚質別 ③人気帯別 ④馬場状態別 の成績を一括算出します。',
+      },
+      {
+        heading: 'ハイライト（緑色強調）の基準',
+        body: '母数が5件以上あり、かつ「複勝率 40%超」または「単勝回収率 100%超」の行を緑で強調表示します。単勝回収率 80〜99% は黄色で目安表示します。',
+      },
+      {
+        heading: 'AI 傾向言語化の仕組みと4ブロック',
+        body: '生データではなく集計テーブル（十数行の軽量JSON）と条件名だけを Gemini API へ送信します。「好走パターン」「苦戦パターン」「穴馬の激走条件」「データ上の注意点」の4枠で整理されます。',
+      },
+      {
+        heading: '条件変更時の再生成バッジ',
+        body: 'AI生成後にレースやフィルタを変更すると「条件が変更されました（再生成）」バッジが表示されます。ボタンを押すと新条件で再生成できます。',
+      },
+    ],
+  },
+  compare_ai: {
+    id: 'compare_ai',
+    shortTitle: '比較・AI',
+    title: '比較トレイ・AIファクト整理',
+    subtitle: '最大5頭の横並び比較と仮説づくりの支援',
+    badge: '比較・AI',
+    jumpTarget: { tab: 'compare', label: '比較・AIタブを開く' },
+    points: [
+      {
+        heading: '最大5頭のピン留め比較',
+        body: '「分析・検索」の各馬カードにある比較ボタンを押すとトレイに追加されます。比較表では最高着順・最速タイム・最速上がり3Fが緑文字で強調されます。',
+      },
+      {
+        heading: 'AI ファクト整理（予想はしない方針）',
+        body: '勝ち馬の断定や買い目推奨は禁止し、比較データ同士の突き合わせから「①好走の共通条件 ②波乱・凡走サイン ③問われる適性・展開 ④次の検証視点」を言語化します。',
+      },
+      {
+        heading: '追加で深掘りしたい観点（任意・5観点目）',
+        body: 'クイックチップや1行入力で気になる切り口を指定すると、通常の4観点に加えて⑤指定観点の分析ブロックが追加されます。',
+      },
+    ],
+  },
+  settings_db: {
+    id: 'settings_db',
+    shortTitle: '設定・DB',
+    title: '設定・DB・APIキーの仕組み',
+    subtitle: 'ブラウザ完結で高速＆安全に動かす設計',
+    badge: '設定・DB',
+    jumpTarget: { tab: 'settings', label: '設定・DBタブを開く' },
+    points: [
+      {
+        heading: 'Gemini APIキー（BYOK・無料枠利用可）',
+        body: 'APIキーはあなたの端末ブラウザ内（localStorage）だけに保存され、Google Gemini API へ直接送信されます。設定タブ内に全10画面の画像付き取得ガイドと誤課金防止の注意点を用意しています。',
+      },
+      {
+        heading: 'SQLite チャンク分割とキャッシュ',
+        body: 'データは軽量な SQLite ファイルに分割配信され、一度読み込むとブラウザの IndexedDB にキャッシュされます。次回以降は更新があったファイルだけ差分取得します。',
+      },
+      {
+        heading: 'ご意見・要望フォーム',
+        body: 'ログイン不要・匿名で追加してほしいレースや不具合を送信できます。APIキーや検索語などの機密情報は送信されません。',
+      },
+    ],
+  },
+  glossary: {
+    id: 'glossary',
+    shortTitle: '用語・計算',
+    title: '用語・計算式・判定ルール',
+    subtitle: 'アプリ内で使われている指標の定義',
+    badge: '用語集',
+    points: [
+      {
+        heading: '脚質（逃げ / 先行 / 差し / 追込）の判定基準',
+        body: '最終コーナー（4角など）または通過順位と出走頭数の比率から自動分類しています。先頭（1番手）通過は「逃げ」、概ね上位35%以内は「先行」、中団（〜70%）は「差し」、後方は「追込」です。',
+      },
+      {
+        heading: '上がり3F と「最速 / 2位 / 3位」バッジ',
+        body: 'ゴール前残り600m（3ハロン）のタイムです。同じレース内で上がり3Fが1〜3位だった馬には順位バッジが表示されます。',
+      },
+      {
+        heading: '単勝回収率の算出方法',
+        body: '単勝回収率(%) ＝（1着馬の単勝オッズ合計 ÷ 対象頭数）× 100。的中率だけでなく妙味（期待値）を測る指標で、100%超がプラス収支ラインです。',
+      },
+      {
+        heading: '馬体重増減の色分け',
+        body: '前走比の増減を「+（増加）」は暖色、「-（減少）」は寒色で表示しています。中止・除外・出走取消は着順99として集計上は着外扱いです。',
+      },
+    ],
+  },
+};
+
+export const HELP_TOPIC_ORDER: readonly HelpTopicId[] = [
+  'overview',
+  'summary',
+  'search_filter',
+  'trends_ai',
+  'compare_ai',
+  'settings_db',
+  'glossary',
+];

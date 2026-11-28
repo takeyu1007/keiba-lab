@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  HelpCircle,
   RotateCcw,
   Search,
   SlidersHorizontal,
@@ -20,6 +21,7 @@ import type {
   SurfaceFilter,
 } from '../types/keiba';
 import { GRADE_LABELS, PLACE_LABELS } from '../lib/codes';
+import type { HelpTopicId } from '../lib/helpGuide';
 import {
   buildSearchIndex,
   normalizeForSearch,
@@ -37,6 +39,7 @@ interface FilterPanelProps {
   activeFilterCount: number;
   onChange: (next: FilterState) => void;
   onReset: () => void;
+  onOpenHelp: (topic: HelpTopicId) => void;
 }
 
 const SURFACE_OPTIONS: { value: SurfaceFilter; label: string }[] = [
@@ -104,6 +107,7 @@ export function FilterPanel({
   activeFilterCount,
   onChange,
   onReset,
+  onOpenHelp,
 }: FilterPanelProps) {
   const [expanded, setExpanded] = useState(true);
   const [yearDetailOpen, setYearDetailOpen] = useState(false);
@@ -919,9 +923,19 @@ export function FilterPanel({
               ))}
             </ChipRow>
 
-            <p className="pt-0.5 text-[10px] text-slate-400 dark:text-slate-500">
-              ※ 各行は複数選択可（OR）・行をまたぐ条件はAND、全選択で「すべて」に戻ります
-            </p>
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <p className="text-[10px] text-slate-400 dark:text-slate-500">
+                ※ 各行は複数選択可（OR）・行間はAND
+              </p>
+              <button
+                type="button"
+                onClick={() => onOpenHelp('search_filter')}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 transition hover:bg-emerald-50 active:scale-95 dark:text-emerald-400 dark:hover:bg-emerald-500/15"
+              >
+                <HelpCircle className="h-3 w-3" />
+                <span>検索・条件の見方</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
