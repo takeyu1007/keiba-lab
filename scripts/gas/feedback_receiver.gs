@@ -30,6 +30,7 @@
 
 // ====== 設定定数 ======
 const SHEET_NAME = 'フィードバック';
+const SYNC_SHEET_NAME = '暗号化同期';
 const ENABLE_EMAIL_NOTIFY = true;
 // 空文字 '' の場合はスクリプト実行者（自分）のメールアドレスへ自動送信
 const NOTIFY_EMAIL = '';
@@ -37,8 +38,10 @@ const NOTIFY_EMAIL = '';
 // スパム・不正対策の制限値
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_NAME_LENGTH = 30;
+const MAX_SYNC_BLOB_LENGTH = 45000;
 const CLIENT_COOLDOWN_SECONDS = 25;
 const GLOBAL_MAX_PER_MINUTE = 30;
+const SYNC_MAX_PER_MINUTE = 40;
 
 const ALLOWED_CATEGORIES = [
   '追加してほしいレース',
@@ -93,6 +96,14 @@ function doPost(e) {
 
     if (!payload || typeof payload !== 'object') {
       return jsonResponse({ ok: false, error: '不正なデータ形式です' });
+    }
+
+    // 0. ゼロ知識・暗号化クラウド同期アクション（sync_save / sync_load）
+    if (payload.action === 'sync_save') {
+      return handleSyncSave(payload);
+    }
+    if (payload.action === 'sync_load') {
+      return handleSyncLoad(payload);
     }
 
     // 1. ハニーポット検査（ボットが隠しフィールドを埋めた場合は記録せず成功を返す）
@@ -366,4 +377,128 @@ function handleMemoSyncLoad(payload) {
   return ContentService.createTextOutput(
     JSON.stringify({ ok: true, found: false })
   ).setMimeType(ContentService.MimeType.JSON);
+}
+
+// ============================================================================
+// ゼロ知識・暗号化クラウド同期（合言葉は送られず sync_id と暗号文のみ保存）
+// ============================================================================
+
+const SYNC_HEADER_ROW = ['sync_id', 'updated_at', 'encrypted_blob'];
+
+function isValidSyncId(val) {
+  return typeof val === 'string' && /^[0-9a-f]{64}$/.test(val);
+}
+
+function checkSyncRateLimit() {
+  const cache = CacheService.getScriptCache();
+  const key = 'sync_global_min';
+  const count = Number(cache.get(key) || '0');
+  if (count >= SYNC_MAX_PER_MINUTE) {
+    return false;
+  }
+  cache.put(key, String(count + 1), 60);
+  return true;
+}
+
+function getOrCreateSyncSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SYNC_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(SYNC_SHEET_NAME);
+  }
+  const firstRow = sheet.getRange(1, 1, 1, SYNC_HEADER_ROW.length).getValues()[0];
+  const isEmpty = firstRow.every(function (v) {
+    return String(v || '').trim() === '';
+  });
+  if (isEmpty) {
+    sheet.getRange(1, 1, 1, SYNC_HEADER_ROW.length).setValues([SYNC_HEADER_ROW]);
+    sheet.getRange(1, 1, 1, SYNC_HEADER_ROW.length).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function handleSyncSave(payload) {
+  if (!checkSyncRateLimit()) {
+    return jsonResponse({
+      ok: false,
+      error: '同期リクエストが集中しています。1分ほど置いてお試しください。',
+    });
+  }
+  const syncId = payload.sync_id;
+  const blob = typeof payload.encrypted_blob === 'string' ? payload.encrypted_blob.trim() : '';
+  if (!isValidSyncId(syncId)) {
+    return jsonResponse({ ok: false, error: 'sync_id の形式が不正です' });
+  }
+  if (!blob || blob.length > MAX_SYNC_BLOB_LENGTH) {
+    return jsonResponse({
+      ok: false,
+      error: '暗号化データが空か、サイズ上限（45KB）を超えています',
+    });
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(8000);
+  try {
+    const sheet = getOrCreateSyncSheet();
+    const lastRow = sheet.getLastRow();
+    const updatedAt = Utilities.formatDate(
+      new Date(),
+      'Asia/Tokyo',
+      "yyyy-MM-dd'T'HH:mm:ss+09:00",
+    );
+
+    let targetRow = -1;
+    if (lastRow >= 2) {
+      const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+      for (let i = 0; i < ids.length; i++) {
+        if (String(ids[i][0]) === syncId) {
+          targetRow = i + 2;
+          break;
+        }
+      }
+    }
+
+    if (targetRow > 0) {
+      sheet.getRange(targetRow, 2, 1, 2).setValues([[updatedAt, blob]]);
+    } else {
+      sheet.appendRow([syncId, updatedAt, blob]);
+    }
+
+    return jsonResponse({ ok: true, updatedAt: updatedAt });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleSyncLoad(payload) {
+  if (!checkSyncRateLimit()) {
+    return jsonResponse({
+      ok: false,
+      error: '同期リクエストが集中しています。1分ほど置いてお試しください。',
+    });
+  }
+  const syncId = payload.sync_id;
+  if (!isValidSyncId(syncId)) {
+    return jsonResponse({ ok: false, error: 'sync_id の形式が不正です' });
+  }
+
+  const sheet = getOrCreateSyncSheet();
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    return jsonResponse({ ok: true, found: false });
+  }
+
+  const values = sheet.getRange(2, 1, lastRow - 1, 3).getValues();
+  for (let i = 0; i < values.length; i++) {
+    if (String(values[i][0]) === syncId) {
+      return jsonResponse({
+        ok: true,
+        found: true,
+        updatedAt: String(values[i][1] || ''),
+        encrypted_blob: String(values[i][2] || ''),
+      });
+    }
+  }
+  return jsonResponse({ ok: true, found: false });
 }
