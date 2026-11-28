@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   AlertCircle,
+  BookOpen,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -30,6 +31,7 @@ import {
   type GeminiConfig,
 } from '../lib/gemini';
 import { formatFileSize } from '../lib/format';
+import { ApiKeyGuideModal } from './ApiKeyGuideModal';
 
 interface SettingsTabProps {
   metadata: DbMetadata;
@@ -123,6 +125,7 @@ export function SettingsTab({
     status: 'idle',
   });
   const [guideOpen, setGuideOpen] = useState(false);
+  const [visualGuideOpen, setVisualGuideOpen] = useState(false);
 
   const loadedChunks = metadata.chunks.filter((c) => c.loaded);
   const allFromCache =
@@ -340,7 +343,7 @@ export function SettingsTab({
                       setApiKeyInput(e.target.value);
                       setTestState({ status: 'idle' });
                     }}
-                    placeholder="新しいAPIキー（AIza...）を入力"
+                    placeholder="新しいAPIキー（AIza... / AQ....）を入力"
                     aria-label="新しいGemini APIキー"
                     autoComplete="off"
                     spellCheck={false}
@@ -369,6 +372,7 @@ export function SettingsTab({
                   <ApiKeyGuideAccordion
                     open={guideOpen}
                     onToggle={() => setGuideOpen((prev) => !prev)}
+                    onOpenVisualGuide={() => setVisualGuideOpen(true)}
                   />
                 </div>
               )}
@@ -398,7 +402,7 @@ export function SettingsTab({
                     setApiKeyInput(e.target.value);
                     setTestState({ status: 'idle' });
                   }}
-                  placeholder="AIzaSy..."
+                  placeholder="AIza... / AQ...."
                   autoComplete="off"
                   spellCheck={false}
                   className="h-11 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 font-mono text-base text-slate-900 placeholder:font-sans placeholder:text-sm placeholder:text-slate-400 focus:border-violet-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-500/20 dark:border-slate-700 dark:bg-slate-950/90 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-950"
@@ -418,6 +422,7 @@ export function SettingsTab({
               <ApiKeyGuideAccordion
                 open={guideOpen}
                 onToggle={() => setGuideOpen((prev) => !prev)}
+                onOpenVisualGuide={() => setVisualGuideOpen(true)}
               />
             </div>
           )}
@@ -849,6 +854,11 @@ export function SettingsTab({
           </div>
         </section>
       </div>
+
+      <ApiKeyGuideModal
+        open={visualGuideOpen}
+        onClose={() => setVisualGuideOpen(false)}
+      />
     </div>
   );
 }
@@ -856,12 +866,23 @@ export function SettingsTab({
 function ApiKeyGuideAccordion({
   open,
   onToggle,
+  onOpenVisualGuide,
 }: {
   open: boolean;
   onToggle: () => void;
+  onOpenVisualGuide: () => void;
 }) {
   return (
-    <div>
+    <div className="space-y-2">
+      <button
+        type="button"
+        onClick={onOpenVisualGuide}
+        className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100 active:scale-[0.99] dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-200 dark:hover:bg-emerald-500/20"
+      >
+        <BookOpen className="h-4 w-4 shrink-0" />
+        <span>画像付きステップガイドを見る（全10画面）</span>
+      </button>
+
       <button
         type="button"
         onClick={onToggle}
@@ -870,7 +891,7 @@ function ApiKeyGuideAccordion({
       >
         <span className="flex items-center gap-1.5">
           <HelpCircle className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-          <span>APIキーの取得方法（無料・3ステップ）</span>
+          <span>テキスト手順・無料枠の注意事項</span>
         </span>
         {open ? (
           <ChevronUp className="h-4 w-4 shrink-0 text-slate-400" />
@@ -887,11 +908,11 @@ function ApiKeyGuideAccordion({
               <strong className="text-slate-900 dark:text-white">
                 Google AI Studio
               </strong>{' '}
-              を開き、お持ちのGoogleアカウントでログインします。
+              を開き、「Get started」からGoogleアカウントでログインします。
             </li>
             <li>
-              メニューの「Get API key」→「APIキーを作成（Create API
-              key）」をタップします。作成後、APIキー一覧画面で該当キーの
+              左上メニュー（≡）→「Dashboard」→「API キー」→「API
+              キーを作成」からプロジェクトとキーを作成します。作成後、APIキー一覧画面で該当キーの
               <strong className="text-slate-900 dark:text-white">
                 「請求階層」列が『無料枠』（「お支払い情報を設定」と表示された状態）
               </strong>
@@ -901,9 +922,10 @@ function ApiKeyGuideAccordion({
               </span>
             </li>
             <li>
-              「無料枠」であることを確認したら、発行された{' '}
-              <code className="font-mono">AIza...</code>{' '}
-              の文字列をコピーし、上の入力欄に貼り付けて保存します。
+              「鍵をコピー」で発行された文字列（
+              <code className="font-mono">AIza...</code> /{' '}
+              <code className="font-mono">AQ....</code>
+              ）をコピーし、上の入力欄に貼り付けて保存します。
             </li>
           </ol>
 
