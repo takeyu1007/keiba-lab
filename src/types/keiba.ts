@@ -1,0 +1,81 @@
+export type TrackCondition = '良' | '稍重' | '重' | '不良';
+export type RunningStyle = '逃げ' | '先行' | '差し' | '追込';
+
+export interface RaceResult {
+  id: string;
+  race_date: string;
+  race_year: number;
+  race_name: string;
+  grade: string;
+  place: string;
+  surface: string;
+  distance: number;
+  turn: string | null;
+  track_condition: TrackCondition | string;
+  weather: string | null;
+  frame_no: number;
+  horse_no: number;
+  horse_name: string;
+  sex_age: string | null;
+  jockey: string | null;
+  weight_carried: number | null;
+  horse_weight: number | null;
+  weight_diff: number | null;
+  finish_order: number;
+  finish_time: number | null;
+  finish_time_str: string | null;
+  last_3f: number | null;
+  last_3f_rank: number | null;
+  passing_order: string | null;
+  running_style: RunningStyle | string | null;
+  popularity: number | null;
+  odds: number | null;
+}
+
+export type YearFilter =
+  | { type: 'all' }
+  | { type: 'recent3' }
+  | { type: 'recent5' }
+  | { type: 'year'; year: number };
+
+export type FrameBand = 'inner' | 'middle' | 'outer';
+export type TrackFilter = 'good' | 'soft';
+export type PopularityBand = 'fav' | 'mid' | 'long';
+export type SortKey = 'year_finish' | 'time_asc' | 'last3f_asc' | 'popularity_asc';
+
+export interface FilterState {
+  query: string;
+  year: YearFilter;
+  frameBand: FrameBand | null;
+  runningStyle: RunningStyle | null;
+  track: TrackFilter | null;
+  popularityBand: PopularityBand | null;
+  sortBy: SortKey;
+}
+
+export interface AggregateStats {
+  total: number;
+  wins: number;
+  places2: number;
+  shows3: number;
+  winRate: number;
+  placeRate: number;
+  showRate: number;
+  winRoi: number;
+}
+
+export interface DbMetadata {
+  totalRecords: number;
+  editionCount: number;
+  raceNames: string[];
+  minYear: number;
+  maxYear: number;
+  minDate: string;
+  maxDate: string;
+  years: number[];
+  fileSizeBytes: number;
+  lastModified: string | null;
+  sourceUrl: string;
+}
+
+export type ActiveTab = 'analyze' | 'compare' | 'settings';

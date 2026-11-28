@@ -1,0 +1,18 @@
+{
+  "name": "Keiba Lab - 競馬データ分析",
+  "short_name": "Keiba Lab",
+  "description": "論理的な予想構築のためのモバイルファースト競馬データ分析Webアプリ",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#0b1120",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
